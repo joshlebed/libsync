@@ -16,6 +16,7 @@ from urllib.parse import parse_qs
 from libsync.hub import Hub, Problem, _Handler, _unique
 from libsync.media import TYPES, metadata
 from libsync.shell import bundle
+from libsync.soulseek_web import Soulseek
 from libsync.spotify_cache import Spotify
 
 # Keep source paths, mapping notes and analysis data out of the browser response.
@@ -310,6 +311,8 @@ class Browser(Catalog):
             raise Problem(403, "Use the library origin")
         if self.path.startswith("/spotify/"):
             return self._spotify()
+        if self.path.startswith("/soulseek/"):
+            return self._soulseek()
         if self.command in ("GET", "HEAD"):
             if self.path == "/":
                 self._shell()
@@ -319,6 +322,33 @@ class Browser(Catalog):
                 return
         if not self._browser_route():
             raise Problem(404, "Unknown endpoint")
+
+    def _soulseek(self):
+        worker = self.server.soulseek
+        if worker is None:
+            raise Problem(503, "Soulseek is not configured on this hub.")
+        path = self.path.removeprefix("/soulseek/")
+        if self.command == "GET":
+            if path == "status":
+                return self._json(worker.status())
+            if path.startswith("results/"):
+                return self._json(worker.results(path.removeprefix("results/")))
+            raise Problem(404, "Unknown endpoint")
+        if self.command != "POST" or self.headers.get_all("X-libsync") != ["1"]:
+            raise Problem(403, "Start from the library.")
+        size = self._length()
+        if size > 4096:
+            raise ValueError
+        body = json.loads(self.rfile.read(size), object_pairs_hook=_unique)
+        if not isinstance(body, dict):
+            raise ValueError
+        if path == "search":
+            return self._json(worker.search(body.get("query")), 202)
+        if path == "download":
+            return self._json(worker.download(body.get("id"), body.get("key")), 202)
+        if path == "cancel":
+            return self._json(worker.cancel(body.get("id")))
+        raise Problem(404, "Unknown endpoint")
 
     def _spotify(self):
         client = self.server.spotify
@@ -371,13 +401,14 @@ class Browser(Catalog):
             raise Problem(404, "Unknown endpoint")
 
 
-def browser_server(hub, host, owner, address=("127.0.0.1", 0), *, spotify_id=""):
+def browser_server(hub, host, owner, address=("127.0.0.1", 0), *, spotify_id="", soulseek=None):
     if not host.strip() or not owner.strip():
         raise ValueError("Configure a trusted browser origin and owner")
     bundle()
     server = ThreadingHTTPServer(address, Browser)
     server.hub = hub
     server.spotify = Spotify(hub, host, spotify_id)
+    server.soulseek = soulseek
     server.host = host
     server.owner = owner
     server.index = None
@@ -389,12 +420,14 @@ if __name__ == "__main__":
     hub = Hub(Path("/data"), os.environ["LIBSYNC_DSN"])
     with serve(hub, os.environ["LIBSYNC_HUB_TOKEN"], ("0.0.0.0", 8787)) as api:
         if host := os.getenv("LIBSYNC_WEB_HOST"):
+            key_file = os.getenv("LIBSYNC_SOULSEEK_KEY_FILE")
             with browser_server(
                 hub,
                 host,
                 os.environ["LIBSYNC_WEB_OWNER"],
                 ("0.0.0.0", 8790),
                 spotify_id=os.getenv("LIBSYNC_SPOTIFY_CLIENT_ID", ""),
+                soulseek=Soulseek(Path(key_file).read_text().strip()) if key_file else None,
             ) as site:
                 threading.Thread(
                     target=site.spotify.cleanup, args=(threading.Event(),), daemon=True

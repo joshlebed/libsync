@@ -1,0 +1,51 @@
+# Optional overlay. The library gateway is the only client of slskd's API.
+services:
+  hub:
+    environment:
+      LIBSYNC_SOULSEEK_KEY_FILE: /run/secrets/soulseek-key
+    volumes:
+      - type: bind
+        source: ${STORE:?}/soulseek/api-key
+        target: /run/secrets/soulseek-key
+        read_only: true
+        bind:
+          create_host_path: false
+  soulseek:
+    image: slskd/slskd:0.26.2@sha256:d0963a3e5b16facd295bf4f2156dad0182f246b1b21a032cae12f5494c694843
+    user: "${OWNER:?}"
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [ingress]
+    mem_limit: 768m
+    environment:
+      SLSKD_CONFIG: /run/secrets/soulseek.yml
+      SLSKD_NO_CONFIG_WATCH: "true"
+      SLSKD_NO_DISK_LOGGER: "true"
+      SLSKD_NO_VERSION_CHECK: "true"
+      SLSKD_NO_HTTPS: "true"
+      SLSKD_UMASK: "0077"
+      SLSKD_REMOTE_CONFIGURATION: "false"
+      SLSKD_REMOTE_FILE_MANAGEMENT: "false"
+    volumes:
+      - type: bind
+        source: ${STORE:?}/soulseek/app
+        target: /app
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${STORE:?}/soulseek/settings.yml
+        target: /run/secrets/soulseek.yml
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:5030/health"]
+      interval: 10s
+      timeout: 4s
+      start_period: 15s
+      retries: 5
+    logging:
+      options:
+        max-size: "5m"
+        max-file: "2"

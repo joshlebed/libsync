@@ -17,6 +17,9 @@ if "8788" in cfg.get("TCP",{}):
 fi
 test -d "$store/data" && test -f "$store/.env" || exit 1
 compose() {
+    if [ -f "$store/soulseek/api-key" ]; then
+        set -- -f deploy/soulseek.yaml "$@"
+    fi
     docker compose -p libsync --env-file "$store/.env" -f deploy/compose.yaml "$@"
 }
 compose config -q
