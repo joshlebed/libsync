@@ -25,7 +25,7 @@ compose() {
 compose config -q
 if [ -f "$store/soulseek/api-key" ]; then
     test ! -L "$store/data/intake"
-    mkdir -m 700 -p "$store/data/intake"
+    test -d "$store/data/intake" || mkdir -m 700 "$store/data/intake"
 fi
 compose up --build -d --wait
 compose exec -T hub python -B - <<'PY'
@@ -33,6 +33,7 @@ import json
 import os
 import time
 from urllib.request import Request, urlopen
+from shutil import which
 
 request = Request("http://127.0.0.1:8787/history",
                   headers={"Authorization": "Bearer " + os.environ["LIBSYNC_HUB_TOKEN"]})
@@ -47,7 +48,26 @@ for attempt in range(15):
         if attempt == 14:
             raise
         time.sleep(1)
+
+assert which("ffmpeg")
+if inbox := os.environ.get("LIBSYNC_INBOX"):
+    assert os.statvfs(inbox).f_flag & os.ST_RDONLY
+if host := os.environ.get("LIBSYNC_WEB_HOST"):
+    check = Request("http://127.0.0.1:8790/stage/status",
+                    headers={"Host": host, "Tailscale-User-Login": os.environ["LIBSYNC_WEB_OWNER"]})
+    with urlopen(check, timeout=10) as response:
+        assert isinstance(json.load(response)["items"], list)
+    print("✓ staging available · FFmpeg installed")
 PY
+if [ -f "$store/soulseek/api-key" ]; then
+    compose exec -T cleanup python -B - <<'PY'
+import os
+
+assert os.statvfs("/data/blobs").f_flag & os.ST_RDONLY
+assert os.access("/data/intake", os.W_OK) and os.access("/inbox", os.W_OK)
+print("✓ gateway inbox and cleanup worker library mounts are read-only")
+PY
+fi
 
 if [ -n "$LIBSYNC_WEB_HOST" ]; then
     sudo -n tailscale serve --bg --https=8788 http://127.0.0.1:8790
