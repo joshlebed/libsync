@@ -229,7 +229,7 @@ class Catalog(_Handler):
             super()._dispatch()
 
     def _shell(self):
-        body, version = bundle()
+        body, version = bundle(soulseek=getattr(self.server, "soulseek", None) is not None)
         extra = {
             "X-Libsync-Release": version,
             "ETag": f'"{version}"',

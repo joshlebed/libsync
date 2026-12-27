@@ -118,8 +118,9 @@ class Soulseek:
                     if text == query:
                         return {"id": search_id}
                     raise Problem(429, "Wait a few seconds before starting another search.")
+            # slskd passes this to the client in milliseconds since the last response.
             result = self.request(
-                "searches", {"searchText": query, "fileLimit": 10000, "searchTimeout": 10}
+                "searches", {"searchText": query, "fileLimit": 10000, "searchTimeout": 5000}
             )
             search_id = identifier(result["id"])
             self.last_search = now, query, search_id
@@ -127,8 +128,11 @@ class Soulseek:
 
     def results(self, search_id):
         search = self.request(f"searches/{identifier(search_id)}?includeResponses=true")
+        if "Errored" in search.get("state", ""):
+            raise Problem(502, "Search failed. Check the connection and try again.")
         return {
             "complete": bool(search["isComplete"]),
+            "received": search.get("fileCount", 0) + search.get("lockedFileCount", 0),
             "query": search["searchText"],
             "files": list(offers(search)),
         }

@@ -65,6 +65,8 @@ class Fixture(Soulseek):
         if path == "application":
             return {"server": {"isLoggedIn": True, "username": "never-visible"}}
         if path == "searches":
+            if body:
+                assert body["searchTimeout"] == 5000 and body["fileLimit"] == 10000
             return self.data if body else [self.data]
         if path == f"searches/{self.search_id}?includeResponses=true":
             return self.data

@@ -277,8 +277,8 @@ def test_quota_restart_and_disconnect(tmp_path, fake, monkeypatch):
 
 
 @contextmanager
-def gateway(hub):
-    with catalog.browser_server(hub, HOST, "listener", spotify_id="app") as server:
+def gateway(hub, worker=None):
+    with catalog.browser_server(hub, HOST, "listener", spotify_id="app", soulseek=worker) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             yield f"http://127.0.0.1:{server.server_port}", server.spotify
@@ -322,9 +322,15 @@ def test_callback_and_access(tmp_path, fake):
 )
 def test_spotify_browser(tmp_path, fake):
     from playwright.sync_api import expect, sync_playwright
+    from test_soulseek_web import Fixture
     from test_sync_browser import cluster
 
-    with cluster() as dsn, gateway(library(tmp_path, dsn)) as (url, sp), sync_playwright() as pw:
+    worker = Fixture()
+    with (
+        cluster() as dsn,
+        gateway(library(tmp_path, dsn), worker) as (url, sp),
+        sync_playwright() as pw,
+    ):
         browser = pw.chromium.launch(channel=os.getenv("LIBSYNC_BROWSER_CHANNEL"))
         errors = []
 
@@ -371,9 +377,43 @@ def test_spotify_browser(tmp_path, fake):
         expect(page.locator(".spSong")).to_have_count(1)
         expect(page.locator(".spSong")).to_contain_text("Night")
         before = len(fake)
+        assert not worker.calls
+        page.locator(".slTrack b").click()
+        expect(page.locator("#slQuery")).to_have_value("Sample Wanted")
+        expect(page.locator("#slFilter")).to_have_value("mp3 minbitrate:315")
+        names = page.locator(".slRow .slFile strong")
+        expect(names).to_have_text(["Fast.mp3", "Slow.mp3", "Busy.mp3", "Private.mp3"])
+        expect(page.locator(".slRow").last.locator("button")).to_be_disabled()
+        assert not worker.queue
+        assert any(
+            p == "searches" and b and b["searchText"] == "Sample Wanted" for p, b, _ in worker.calls
+        )
+        page.locator("#slFilter").fill("mbr:315")
+        expect(names).to_have_count(5)
+        page.locator("#slFilter").fill("")
+        expect(names).to_have_count(6)
+        page.locator("#slSort").select_option("speed")
+        expect(names.first).to_have_text("Busy.mp3")
+        page.locator("#slReset").click()
+        expect(names.first).to_have_text("Fast.mp3")
+        page.locator(".slRow").first.locator("button").click()
+        expect(page.locator("#slList progress")).to_have_attribute("value", "50")
+        page.keyboard.press("Escape")
+        expect(page.locator("#spDialog")).to_be_visible()
         phone = visit(375)
         expect(phone.locator(".spSong")).to_have_count(1)
         assert phone.locator("#spDialog").evaluate("d=>d.scrollWidth<=d.clientWidth")
+        phone.locator("#slFromSpotify").click()
+        phone.locator("#slDownloads").click()
+        expect(phone.locator("#slList")).to_contain_text("Fast.mp3")
+        assert phone.locator("#slDialog").evaluate("d=>d.scrollWidth<=d.clientWidth")
+        phone.get_by_role("button", name="Cancel", exact=True).click()
+        expect(phone.locator("#slList")).to_contain_text("No transfers")
+        phone.keyboard.press("Escape")
+        phone.locator(".slTrack").click()
+        expect(phone.locator(".slRow")).to_have_count(4)
+        assert phone.locator("#slDialog").evaluate("d=>d.scrollWidth<=d.clientWidth")
+        phone.keyboard.press("Escape")
         phone.locator('[data-view="owned"]').click()
         expect(phone.locator(".spSong")).to_contain_text("Missing from playlist")
         phone.keyboard.press("Escape")

@@ -130,6 +130,16 @@ function spotifyPanel() {
     const link=node('a','','Open in Spotify ↗');
     link.href='https://open.spotify.com/track/'+row.uri.split(':').at(-1);
     link.target='_blank';link.rel='noreferrer';
+    if(soulseek&&row.group==='find'){
+      const pick=node('button','slTrack');
+      pick.append(...track.childNodes,node('span','','Search Soulseek ›'));
+      track.append(pick);
+      line.classList.add('slClickable');
+      line.onclick=event=>{
+        if(event.target.closest('a'))return;
+        soulseek.open([row.artist,row.title].filter(Boolean).join(' '));
+      };
+    }
     line.append(track,where,link);
     list.append(line);
   }
@@ -253,7 +263,7 @@ function spotifyPanel() {
   dialog.onkeydown=e=>{
     if(e.key==='/'&&e.target!==find){e.preventDefault();find.focus();find.select();}
     if(!['ArrowDown','ArrowUp'].includes(e.key)||e.target===filter)return;
-    const controls=[...list.querySelectorAll(tab==='lists'?'input:enabled':'a')];
+    const controls=[...list.querySelectorAll(tab==='lists'?'input:enabled':soulseek&&tab==='find'?'.slTrack':'a')];
     const pos=controls.indexOf(e.target);
     if(pos<0&&e.target!==find)return;
     e.preventDefault();

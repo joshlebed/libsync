@@ -7,7 +7,7 @@
 
 ## 1. Executive Summary & Recommended Build Approach
 
-**Build a Python `soulseek/` subpackage inside libsync on top of [`aioslsk`](https://github.com/JurgenR/aioslsk) (pure-Python asyncio Soulseek client), driving an interactive Textual `DataTable` picker per track, and authenticating with a *dedicated second free Soulseek account* — not the SoulseekQt credentials.** This is the single decisive recommendation. aioslsk is the only actively maintained, pip-installable, in-process Soulseek library with first-class async `login`/`search`/`download`, so we avoid subprocess/.NET/Node glue. libsync already emits `Artist - Title` strings and already calls `asyncio.run` from `cli.py`, so the feature drops in cleanly alongside `spotify/` and `id/`. We deliberately do **not** reuse the on-disk SoulseekQt password despite having proven it is recoverable in cleartext, because the Soulseek server enforces **one connection per username** — logging in as `joshlebed` would kick the user's running SoulseekQt session (and vice versa). A separate account sidesteps that constraint entirely for free.
+**Build a Python `soulseek/` subpackage inside libsync on top of [`aioslsk`](https://github.com/JurgenR/aioslsk) (pure-Python asyncio Soulseek client), driving an interactive Textual `DataTable` picker per track, and authenticating with a *dedicated second free Soulseek account* — not the SoulseekQt credentials.** This is the single decisive recommendation. aioslsk is the only actively maintained, pip-installable, in-process Soulseek library with first-class async `login`/`search`/`download`, so we avoid subprocess/.NET/Node glue. libsync already emits `Artist - Title` strings and already calls `asyncio.run` from `cli.py`, so the feature drops in cleanly alongside `spotify/` and `id/`. We deliberately do **not** reuse the on-disk SoulseekQt password despite having proven it is recoverable in cleartext, because the Soulseek server enforces **one connection per username** — logging in as the desktop account would kick the user's running SoulseekQt session (and vice versa). A separate account sidesteps that constraint entirely for free.
 
 ---
 
@@ -70,24 +70,14 @@ Server replies (code 1): `bool success`; on success → `string greeting/MOTD`, 
 
 The installed client at `/Applications/SoulseekQt.app` is a Qt 6 universal Mach-O (~7.9 MB, x86_64+arm64), code-signed by **"nir arbel" (Team 5LXL7667Z7)** — Soulseek's author — timestamped 2024-02-02. It is closed source. Its version string is built at runtime from the compile date (`"SoulseekQt build %3.%1.%2 [%4]"`), so there is no static version literal; it speaks the standard binary protocol to `server.slsknet.org` and contains a full MD5 implementation (`MD5::init/update/finalize/hex_digest`, `md5.cc`) used to compute the login digest from the plaintext password.
 
-**Credential storage — answered definitively.** The login username and password are stored in **cleartext on disk**, in two places using the same custom serialized-dictionary format:
-
-- `~/Documents/soulseek_config.config.scd1`
-- `~/.SoulseekQt/1/soulseek-client.dat.<timestamp>` (3 rotating ~256 KB files; newest timestamp = current state)
-
-File format (little-endian): a `uint32` record count, then records of `keylen / keyname / value_count / value_count×(value_idx, value_len, bytes)`, then a trailing **link table** of `(key_idx, value_idx)` pairs binding schema keys to values. The `global` record is the schema (names), `global_value` holds the actual value strings, and the link table connects them. In the observed file `username` → value `"joshlebed"` and `password` → an **8-char plaintext alphanumeric string** (not a hash, not obfuscated).
-
-> **Correction to the first-pass hypothesis:** the per-record framing is **not** `<id><len><str>`. That `<id:4LE><len:4LE><keystring>` layout applies only to the value list inside the `global` schema record. Resolve credentials via the link table (or by matching the `username`/`password` *names* in `global`) — **do not hardcode the schema indices 436/468**, which are derived from record ordering and could shift across SoulseekQt versions.
-
-**Security note worth surfacing:** the Soulseek password sits in cleartext in `~/Documents` (a potentially synced folder) and `~/.SoulseekQt`. We should not add a third plaintext copy — read it at runtime, or prefer macOS Keychain / a prompt.
-
----
+**Account isolation.** Use a dedicated account and protect both the desktop
+configuration and any exports as secrets. Never include account names,
+passwords or credential characteristics in research examples.
 
 ## 4. The Identity-Reuse Answer
 
 **Can we reuse the SoulseekQt identity? Technically yes — practically, don't.**
 
-- **Technically:** the password is plaintext on disk, and the login digest is just `md5(username+password)` over those cleartext values. A programmatic aioslsk/Nicotine+-style client can read the creds and log in as `joshlebed`. No decryption needed.
 
 - **The blocking constraint (verified, high confidence):** **the Soulseek server permits exactly ONE active connection per username.** A second login under an already-online name causes the server to **forcibly disconnect the earlier session** via the `Relogged`/`Kicked-from-Server` message (server code 41, empty body). The *second* login wins. So a bot using SoulseekQt's credentials **cannot be online at the same time as SoulseekQt** — they will repeatedly kick each other.
 
@@ -221,7 +211,7 @@ Default download dir `~/.libsync/downloads` (set `settings.shares.download`), mi
 
 **Spikes first**
 - [ ] `pip install aioslsk`; pin version; confirm `SearchResult`/`FileData` field names against the installed release.
-- [ ] Register a **dedicated second Soulseek account**; store creds in `.env` (`SOULSEEK_USERNAME`/`SOULSEEK_PASSWORD`) or Keychain. Do **not** reuse `joshlebed`.
+- [ ] Register a **dedicated second Soulseek account**; store creds in `.env` (`SOULSEEK_USERNAME`/`SOULSEEK_PASSWORD`) or Keychain. Do **not** reuse the desktop account.
 - [ ] Smoke test: log in, search one track, download one file, with SoulseekQt **also running** to confirm no mutual kicking.
 
 **MVP**

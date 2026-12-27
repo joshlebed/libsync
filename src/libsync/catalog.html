@@ -108,6 +108,7 @@ textarea { resize:vertical }
 <link rel="stylesheet" href="/table.css">
 <link rel="stylesheet" href="/studio.css">
 <link rel="stylesheet" href="/spotify.css">
+<link rel="stylesheet" href="/soulseek.css">
 <header>
   <div class="brand line"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4"/></svg><h1>libsync</h1></div>
   <button id="back" title="Previous view (Alt + Left)" aria-label="Previous view" disabled>‹</button><button id="forward" title="Next view (Alt + Right)" aria-label="Next view" disabled>›</button>
@@ -123,6 +124,7 @@ textarea { resize:vertical }
   <aside aria-label="Browse">
     <div class="over">Collection</div><div id="views"></div>
     <button id="spOpen" hidden>Spotify <small>↗</small></button>
+    <button id="slOpen" hidden>Soulseek <small>↗</small></button>
     <div id="lists"></div>
   </aside>
   <div id="split" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Playlist sidebar width"></div>
@@ -294,8 +296,36 @@ textarea { resize:vertical }
   </div>
   <div id="spRows"></div>
   <div class="spBottom"><small id="spNote"></small>
+    <button id="slFromSpotify" hidden>Soulseek</button>
     <button id="spDisconnect" class="push" hidden>Disconnect</button></div>
 </dialog>
+<dialog id="slDialog" aria-labelledby="slTitle">
+  <div class="slTop">
+    <h2 id="slTitle">Soulseek</h2><span id="slConnection">Checking server…</span>
+    <button id="slClose" class="push" aria-label="Close Soulseek">×</button>
+  </div>
+  <div class="slTabs" role="group" aria-label="Soulseek views">
+    <button id="slResults" aria-pressed="true">Search</button>
+    <button id="slDownloads" aria-pressed="false">Downloads</button>
+    <select id="slRecent" class="push" aria-label="Recent searches"><option value="">Recent searches</option></select>
+  </div>
+  <form id="slForm">
+    <div class="slQuery">
+      <input id="slQuery" type="search" placeholder="Artist and track title" autocomplete="off" aria-label="Soulseek query" required minlength="2" maxlength="300">
+      <button id="slSubmit" class="primary">Search</button>
+    </div>
+    <div class="slFilters">
+      <label>Filter<input id="slFilter" aria-label="Filter files" value="mp3 minbitrate:315" autocomplete="off" spellcheck="false"></label>
+      <label>Sort by<select id="slSort"><option value="slots">Free slots, then speed</option><option value="speed">Upload speed</option><option value="bitrate">Bitrate</option><option value="length">Duration</option></select></label>
+      <button type="button" id="slReset">Reset</button>
+    </div>
+  </form>
+  <div id="slNotice" role="alert" hidden></div>
+  <div id="slSummary" aria-live="polite"></div>
+  <div id="slList" tabindex="0" aria-label="Soulseek files"></div>
+  <div class="slFooter"><small id="slHint"></small><button id="slRefresh" class="push">Refresh</button></div>
+</dialog>
+<script src="/soulseek.js"></script>
 <script src="/spotify.js"></script>
 <script src="/tree.js"></script>
 <script src="/filters.js"></script>
@@ -674,6 +704,7 @@ $('history').onclick = async () => {
   } catch (error) { $('entries').textContent = error.message; }
 };
 const studio=taggingStudio();
+const soulseek=central&&document.documentElement.hasAttribute('data-soulseek')?soulseekPanel():null;
 if(central)spotifyPanel();
 startLibrary();
 </script>

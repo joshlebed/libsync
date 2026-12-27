@@ -6,10 +6,12 @@ from pathlib import Path
 
 
 @lru_cache(maxsize=1)
-def bundle():
+def bundle(soulseek=False):
     root = Path(__file__).parent
     page = (root / "catalog.html").read_text()
-    for name in ("tree", "filters", "table", "studio", "spotify"):
+    if soulseek:
+        page = page.replace('<html lang="en">', '<html lang="en" data-soulseek>')
+    for name in ("tree", "filters", "table", "studio", "spotify", "soulseek"):
         for suffix, tag, marker in (
             ("js", "script", f'<script src="/{name}.js"></script>'),
             ("css", "style", f'<link rel="stylesheet" href="/{name}.css">'),

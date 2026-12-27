@@ -14,8 +14,10 @@ libsync is a collection of tools for managing your music library across differen
 
 The [private hub](docs/catalog.md) adds a PostgreSQL catalog, playback,
 a private web interface, manual review, bulk tags, read-only Spotify playlist
-comparison and explicit laptop sync. Start with the lab
-before attaching an existing collection.
+comparison and explicit laptop sync. The optional [server-side Soulseek
+worker](docs/catalog.md#search-soulseek-from-the-library) lets either laptop
+search and review transfers. Start with the lab before attaching an existing
+collection.
 
 ## Try the two-user sync lab
 
@@ -128,8 +130,8 @@ terminal, use the arrows to review candidates, Enter to download, E to edit
 the query, S to skip and Q to quit. Redirected output, `--no-tui` and
 `--auto` all select candidates automatically.
 
-Downloads stay in `~/.libsync/data/soulseek_downloads` by default. The hosted
-Spotify view does not initiate transfers or import files into your library.
+Downloads stay in `~/.libsync/data/soulseek_downloads` by default.
+Use a different account from any running server worker or desktop client.
 
 ### Sync Rekordbox to Spotify
 

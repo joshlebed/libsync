@@ -95,6 +95,42 @@ The white Spotify icon in the hosted dialog comes from Spotify's
 [brand assets](https://developer.spotify.com/business/documentation/design)
 and attributes Spotify metadata. Spotify retains its trademark rights.
 
+## Search Soulseek from the library
+
+With the optional worker configured, open **Spotify → To find** and click a
+track name. This sends the displayed artist and title to the Soulseek network.
+The Spotify link still opens Spotify. Searches only return metadata. Select
+**Download** explicitly for a file you have permission to use.
+
+The first view shows MP3s at 315 kbps or higher. Among available results,
+free slots come first, then higher upload speeds. Locked results stay visible
+at the bottom. Edit the search to change what you send to peers. Edit the
+filter to narrow the current results locally, using terms such as `mp3`,
+`mbr:315` or `-remix`. Clear the filter to see other audio formats.
+
+Use **Soulseek** in the sidebar or open `/#soulseek` for a manual search.
+**Recent searches** and **Downloads** are shared across browsers. Closing
+the window leaves the transfer running. Completed files stay in the server
+inbox for manual review. Downloading does not add files to the catalog,
+update Spotify or modify the native library. Keep the dedicated account
+signed out of desktop clients while the server is running.
+
+### Enable the worker
+
+From the server checkout, as the private store owner, run
+`python3 deploy/setup-soulseek.py "$STORE"` once. Enter a dedicated account
+at the prompts. This creates private configuration and a separate worker
+directory under `$STORE/soulseek`. Run `make deploy` from the development
+checkout. The deployment includes the optional Compose overlay when
+`$STORE/soulseek/api-key` exists. The gateway reads only the worker API key.
+
+The worker publishes no ports, shares no folders and cannot mount the
+library. It saves completed files in `$STORE/soulseek/app/downloads` and
+temporary data under `app/incomplete`. Treat the entire worker folder as
+private. It includes credentials, search history and transfer state.
+The worker can contact peers that accept incoming connections. Two peers
+that both block incoming connections may fail to transfer.
+
 ## Laptop
 
 Keep the private client in `~/.local/share/libsync` with mode 0700. Copy
