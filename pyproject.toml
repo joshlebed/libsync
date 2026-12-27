@@ -28,6 +28,10 @@ dependencies = [
 
 [project.optional-dependencies]
 hub = ["psycopg[binary]>=3.2,<4"]
+soulseek = [
+    "aioslsk==1.5.0",
+    "textual==8.2.7",
+]
 
 [project.urls]
 Homepage = "https://github.com/joshlebed/libsync"
