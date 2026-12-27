@@ -37,6 +37,7 @@
 #intake figure { margin:0; font-size:12px; color:var(--dim) }
 #intake .stResult { padding:6px 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere }
 #stActions { border-top:1px solid var(--line); border-bottom:none }
+#stPreview:focus { outline:none }
 #stPreview article { padding:0 0 16px; border-bottom:1px solid var(--line); margin-bottom:16px }
 #stPreview p { margin-top:5px }
 #stPreview b,#intake .stSuccess { color:var(--mint) }

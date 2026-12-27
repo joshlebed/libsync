@@ -45,13 +45,23 @@ function stagingPanel(){
     el.replaceChildren(t,...actions);
     el.hidden=!t;
   }
+  // A redraw or a locked panel can drop the focused control. Keep focus in the dialog
+  // so Tab and the shortcuts carry on from the track in hand.
+  function refocus(from){
+    if(!win.open)return;
+    for(const el of [from,review?panel:rows.querySelector('.current button'),$('st'+tab),$('stClose')]){
+      if(win.contains(document.activeElement))return;
+      if(el?.isConnected&&win.contains(el))el.focus({preventScroll:true});
+    }
+  }
   async function job(fn){
     if(busy)return;
     busy=true;
+    const from=document.activeElement;
     $('stBody').inert=$('stActions').inert=$('stDrop').inert=true;
     message();buttons();
     try{await fn();}catch(e){message(e.message,true);}
-    finally{busy=false;$('stBody').inert=$('stActions').inert=$('stDrop').inert=false;buttons();}
+    finally{busy=false;$('stBody').inert=$('stActions').inert=$('stDrop').inert=false;buttons();refocus(from);}
   }
   // Server actions lock the panel while they run. Local edits never do.
   function button(label,fn,cls){
@@ -369,7 +379,10 @@ function stagingPanel(){
     $('stReview').disabled=!items.length||(filing&&!items.some(r=>filings.has(r.id)));
     $('stCommit').textContent=review?.filing?'Approve filing':'Approve batch';
     $('stAll').hidden=$('stReview').hidden=showing||tab==='Hidden';
-    $('stAll').textContent=visibleRows().some(r=>eligible(r)&&!set.has(r.id))?'Select visible':'Clear visible';
+    const open=visibleRows().filter(eligible);
+    $('stAll').disabled=!open.length;
+    $('stAll').textContent=!open.length||open.some(r=>!set.has(r.id))?'Select visible':'Clear visible';
+    $('stHelp').textContent=['Alt ↑ ↓ Previous or next',tab==='Inbox'&&'⌘ / Ctrl S Save',tab!=='Hidden'&&'⌘ / Ctrl Enter Review'].filter(Boolean).join(' · ');
   }
   function select(id,keep=false){
     if(id===currentId)return;
@@ -704,6 +717,7 @@ function stagingPanel(){
     detail.append(line(button('Set aside',act(r,'dismiss'))),text('Drafts save as you edit. Your catalog and files stay unchanged until you approve a batch.'));
   }
   function render(keep=false){
+    const inside=win.contains(document.activeElement);
     list();
     const r=current(),stay=detail.dataset.row===(r?.id||'');
     const held=(stay||keep)&&detail.contains(document.activeElement)?document.activeElement.getAttribute('aria-label'):null;
@@ -715,6 +729,7 @@ function stagingPanel(){
     inspect(r);
     detail.scrollTop=top;
     if(held)[...detail.querySelectorAll('input,select')].find(el=>el.getAttribute('aria-label')===held)?.focus({preventScroll:stay});
+    if(inside&&!busy)refocus();
     if(!r||!eligible(r))player?.pause();
   }
 
@@ -724,8 +739,12 @@ function stagingPanel(){
     // A refresh can move a published draft to another tab and focus its neighbor.
     // Rebuild the preview only for the original receipts, never for that neighbor.
     function batch(){
-      const records=ids.map(byId);
-      if(records.some(r=>!r||!eligible(r)||!inTab(r)||r.theirs||(filing&&!filings.has(r.id)))){
+      const records=ids.map(byId),clash=records.find(r=>r?.theirs);
+      if(clash){
+        currentId=clash.id;render();
+        throw Error(named(clash)+' was also changed on another device. Choose which version to keep, then review again.');
+      }
+      if(records.some(r=>!r||!eligible(r)||!inTab(r)||(filing&&!filings.has(r.id)))){
         render();
         throw Error('The selected tracks changed on another device. Check your selection and review again.');
       }
@@ -782,6 +801,9 @@ function stagingPanel(){
         duplicates?plural(duplicates,'duplicate recording'):''].filter(Boolean).join(' · ');
       if(facts)panel.append(text(facts));
       if(cautions)panel.append(text(cautions,'error'));
+    }else{
+      const bare=count(c=>!c.after.length);
+      if(bare)panel.append(text(plural(bare,'track')+' will be in no playlist after this filing.','stWarn'));
     }
     for(const c of review.changes){
       const r=filing?data.items.find(x=>x.uid===c.uid):byId(c.id),article=node('article'),head=line(heading(c.name));
@@ -964,8 +986,10 @@ function stagingPanel(){
     const waiting=data.items.filter(r=>inTab(r,'Inbox')).length;
     message('Saved revision '+result.revision+' · '+(filing?plural(n,'track')+' filed.':'Open the Sync desk on your active Mac.'+(waiting?' '+waiting+' still in the inbox.':'')));
   });
-  win.addEventListener('keydown',e=>{
-    if(e.isComposing||busy)return;
+  // A click on plain text leaves focus on the page behind this modal. Its keys still belong here.
+  document.addEventListener('keydown',e=>{
+    if(!win.open||e.isComposing||busy)return;
+    if(!win.contains(e.target)&&(e.target!==document.body||document.querySelectorAll('dialog[open]').length>1))return;
     const cmd=e.metaKey||e.ctrlKey,key=e.key.toLowerCase(),arrow=key==='arrowdown'||key==='arrowup';
     if(cmd&&key==='s'){e.preventDefault();if(!review&&tab==='Inbox')job(saveNow);}
     else if(cmd&&key==='enter'){e.preventDefault();if(!review&&!$('stReview').hidden&&!$('stReview').disabled)job(startReview);}

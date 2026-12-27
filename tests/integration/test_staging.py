@@ -367,6 +367,8 @@ def test_browser_keeps_drafts(tmp_path):
         page.get_by_role("button", name="Keep my edits").click()
         expect(page.locator("#stAlert")).to_contain_text("Draft saved")
         assert saved()["fields"] | {"genre": "House", "year": "2022"} == saved()["fields"]
+        # The button is gone after the redraw. Focus stays on this track for the keyboard.
+        expect(page.locator("#stRows .current button")).to_be_focused()
         edit_elsewhere("Disco")
         field(page, "Year").fill("2021")
         # Reject artwork chosen before the final save uncovers a conflict.
@@ -428,6 +430,7 @@ def test_browser_batch_review_and_filing(tmp_path):
 
         page.goto(ORIGIN + "/#staging")
         expect(page.locator("#stRows")).to_contain_text("No matching arrivals")
+        expect(page.locator("#stAll")).to_be_disabled()
         # One bad file is named and the rest of the batch still arrives.
         page.locator("#stFiles").set_input_files([str(broken), str(one), str(two)])
         expect(page.locator("#stAlert")).to_contain_text("2 staged · 1 failed · broken.zip")
@@ -438,7 +441,10 @@ def test_browser_batch_review_and_filing(tmp_path):
         expect(page.locator("#stReview")).to_have_text("Review this track")
         page.locator("#stReview").click()
         expect(preview.locator("h2")).to_contain_text("1 track ·")
+        # Focus lands on the preview to read it, never on the approve button.
+        expect(preview).to_be_focused()
         page.locator("#stReturn").click()
+        expect(page.locator("#stRows .current button")).to_be_focused()
         # A draft that would fail review is named before anything is sent.
         field(page, "Artist").fill("")
         expect(page.locator("#stInspect")).to_contain_text("Before review · Add artist and title")
@@ -462,6 +468,12 @@ def test_browser_batch_review_and_filing(tmp_path):
         expect(page.locator("#stInspect h2")).to_have_text("Artist - Two.wav")
         expect(field(page, "Year")).to_be_focused()
         field(page, "Year").fill("2019")
+        page.keyboard.press("Alt+ArrowDown")
+        expect(page.locator("#stInspect h2")).to_have_text("Artist - One.wav")
+        # A click on plain text leaves no control focused. The shortcuts still work.
+        page.locator("#stInspect h2").click()
+        page.keyboard.press("Alt+ArrowUp")
+        expect(page.locator("#stInspect h2")).to_have_text("Artist - Two.wav")
         page.keyboard.press("Alt+ArrowDown")
         expect(page.locator("#stInspect h2")).to_have_text("Artist - One.wav")
         # Shared release details copy to the selection without replacing a manual value.
@@ -509,6 +521,11 @@ def test_browser_batch_review_and_filing(tmp_path):
         expect(batch).to_contain_text("2 selected tracks")
         expect(batch).to_contain_text("no current verified Rekordbox export")
         batch.get_by_role("button", name="Remove import / new batch from 2").click()
+        expect(page.locator("#stHelp")).not_to_contain_text("Save")
+        # Leaving a track in no playlist is allowed, and the preview says so.
+        page.locator("#stReview").click()
+        expect(preview).to_contain_text("2 tracks will be in no playlist after this filing.")
+        page.locator("#stReturn").click()
         page.locator(
             '#stInspect select[aria-label="Add a playlist to selected tracks"]'
         ).select_option(label="Crates / Morning")
@@ -523,6 +540,7 @@ def test_browser_batch_review_and_filing(tmp_path):
         page.locator("#stReview").click()
         expect(preview.locator("h2")).to_have_text("2 tracks · revision 3")
         expect(preview).to_contain_text("After · Crates / Morning")
+        expect(preview).not_to_contain_text("no playlist after this filing")
         page.locator("#stReturn").click()
         assert page.evaluate(GUARDED)
         page.once("dialog", lambda dialog: dialog.accept())
