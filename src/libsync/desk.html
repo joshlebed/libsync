@@ -1,0 +1,848 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>libsync · Review</title>
+<style>
+:root {
+  color-scheme:dark;
+  --bg:#111318; --paper:#17191f; --soft:#1c1f26; --raised:#252933;
+  --ink:#f1f2f7; --muted:#a6adbf; --line:#2b2f39; --edge:#404654;
+  --accent:#b6acff; --focus:#2b2a40; --blue:#91c2ff; --orange:#f6bf7e;
+  --green:#73d8ba; --red:#ff9299;
+}
+* { box-sizing:border-box }
+[hidden] { display:none!important }
+body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif; font-variant-numeric:tabular-nums; height:100dvh; display:flex; flex-direction:column }
+button,input { font:inherit; color:inherit; border:1px solid var(--edge); border-radius:7px; background:var(--raised); padding:5px 10px; min-height:31px; font-size:13px }
+button { font-weight:550; cursor:pointer }
+button:hover:enabled { background:#303540; border-color:#5c6477 }
+button:disabled { opacity:.6; cursor:default }
+button.main { background:var(--accent); color:#18142b; border-color:transparent; font-weight:650 }
+button.main:hover:enabled { background:#cdc6ff; border-color:transparent }
+button.main:disabled { background:var(--raised); color:var(--muted); opacity:.78 }
+input { background:var(--bg); border-color:var(--line) }
+input::placeholder { color:var(--muted) }
+input[type=checkbox] { accent-color:var(--accent) }
+:focus-visible { outline:2px solid var(--blue); outline-offset:2px }
+h1,h2,p,ul,dl,dd { margin:0; padding:0 }
+h1 { font-size:16px; letter-spacing:-.35px }
+h2,.over { font-size:11px; letter-spacing:.075em; font-weight:650; text-transform:uppercase; color:var(--muted) }
+small,.muted,time { color:var(--muted); font-size:12px }
+kbd { display:inline-block; background:var(--raised); border:1px solid var(--edge); border-bottom-width:2px; border-radius:5px; min-width:20px; padding:1px 5px; text-align:center; font:600 11px/1.4 ui-monospace,monospace; color:var(--muted) }
+.flex,header,footer,.tools,.bar,.nav,.line,.brand,.choices,.tabs { display:flex; align-items:center; gap:8px }
+header,.tools,.bar,footer { background:var(--soft); flex:none }
+header { min-height:60px; border-bottom:1px solid var(--line); padding:8px 15px; gap:16px }
+.brand { gap:7px }
+.logo { width:25px; height:25px; color:var(--accent) }
+.tabs { padding:3px; background:var(--bg); gap:2px; border-radius:9px }
+.tabs button { min-height:28px; background:transparent; border:0; color:var(--muted) }
+.tabs [aria-pressed=true],.tabs button:hover:enabled { background:var(--raised); box-shadow:0 1px 4px #0003; color:var(--ink) }
+#progress { flex:1; max-width:240px; min-width:90px; font-size:12px; color:var(--muted) }
+#meter { margin-top:5px; height:4px; border-radius:6px; background:var(--edge); overflow:hidden }
+#fill { background:var(--accent); height:100%; width:0 }
+.spacer { flex:1 }
+#device { color:var(--muted); max-width:25vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; font-size:13px }
+#message { padding:9px 16px; color:var(--red); background:var(--paper); border-bottom:1px solid var(--line) }
+main { display:grid; grid-template-columns:clamp(182px,16vw,216px) minmax(0,1fr) clamp(240px,26vw,355px); min-height:0; flex:1 }
+aside { padding:16px; overflow:auto; overflow-wrap:anywhere }
+#side { padding:20px 8px; border-right:1px solid var(--line) }
+#side h2 { margin:0 9px 6px }
+#side h2:not(:first-child) { margin-top:22px }
+.filter { display:flex; align-items:center; gap:9px; width:100%; padding:5px 9px; background:transparent; border:1px solid transparent; font-weight:450; text-align:left }
+.filter small { margin-left:auto; font-variant-numeric:tabular-nums }
+.filter[aria-pressed=true] { background:var(--focus); color:#d4cfff; font-weight:600 }
+.filter[aria-pressed=true] small { color:inherit }
+.filter:disabled { color:var(--muted) }
+.filter:disabled .icon { color:inherit }
+.icon { width:15px; height:15px; flex:none }
+.ready { color:var(--green) }
+.icon.all { color:inherit }
+.upload,.local { color:var(--blue) }
+.download,.server { color:var(--green) }
+.rename,.replace { color:var(--accent) }
+.conflict,.todo { color:var(--orange) }
+.delete { color:var(--red) }
+.tags,.all { color:var(--muted) }
+#center { display:flex; flex-direction:column; min-width:0; min-height:0; background:var(--paper) }
+.tools,.bar { padding:10px 15px; min-height:54px; border-bottom:1px solid var(--line) }
+.tools label { display:flex; position:relative; align-items:center; min-width:115px; flex:1; max-width:345px }
+.tools label .icon { position:absolute; left:10px; color:var(--muted) }
+.tools input { width:100%; padding-left:32px }
+.tools button { padding-inline:8px }
+#rows { overflow-y:auto; flex:1; min-height:0; scroll-padding:3px; overscroll-behavior:contain }
+.track { padding:4px 10px; border-bottom:1px solid var(--line); display:grid; grid-template-columns:24px 32px minmax(0,1fr) 84px 182px; align-items:center; gap:8px; min-height:41px; cursor:pointer }
+.track:hover { background:var(--soft) }
+.track.current { background:var(--focus); box-shadow:inset 3px 0 var(--accent) }
+.track:focus-visible { outline:1px solid #8177c0; outline-offset:-1px }
+.kind { display:flex; align-items:center; gap:6px; font-size:12px; font-weight:550 }
+.identity { min-width:0; line-height:16px }
+.name,.artist,.album,.filename { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.name { font-weight:600; font-size:13px }
+.artist,.filename,.album { font-size:12px; color:var(--muted) }
+.art { width:32px; height:32px; object-fit:cover; border-radius:4px; background:var(--raised); display:grid; place-items:center; color:var(--accent) }
+.listen { width:24px; padding:0; min-height:30px; border:none; background:none; font-size:12px; color:var(--accent) }
+#picked .art { width:min(100%,164px); height:auto; aspect-ratio:1; margin:12px 0; border-radius:7px }
+#picked .filename { display:block; margin-top:5px; white-space:normal; overflow-wrap:anywhere }
+#collection { flex:1; min-height:0; display:flex; flex-direction:column; background:var(--paper) }
+#songs { overflow:auto; flex:1 }
+.headings { display:grid; padding:6px 10px; gap:8px; border-bottom:1px solid var(--line) }
+.headings span:first-child { grid-column:3 }
+.headings .filename { font-size:inherit }
+#songs p { padding:20px }
+.song,.headings { grid-template-columns:24px 32px minmax(0,1fr) minmax(0,.7fr) minmax(0,1fr) }
+#transport { background:var(--soft); border-top:1px solid var(--edge); padding:5px 14px; gap:14px }
+#now { min-width:0; flex:1 }
+#player { width:55%; max-width:640px; height:36px }
+#stop { background:none; border:none; font-size:17px }
+#lookup { width:min(340px,50vw); padding-left:12px }
+#songCount { margin-right:auto }
+.choices { gap:4px }
+.choices button { flex:1; padding:4px; line-height:1.2; min-height:29px; font-size:12px }
+.local { --tint:#203452; --tone:var(--blue) }
+.server { --tint:#183c36; --tone:var(--green) }
+button:is(.local,.server) { background:var(--paper) }
+button:is(.local,.server):hover:enabled { border-color:var(--tone); background:var(--tint) }
+button:is(.local,.server)[aria-pressed=true] { background:var(--tone); border-color:var(--tone); color:var(--bg) }
+.ready { text-align:right; font-size:12px }
+.bar { border-top:1px solid var(--line); border-bottom:0; flex-wrap:wrap }
+#hint { font-size:12px; font-weight:600; color:var(--orange) }
+#hint.resolved { color:var(--green) }
+#detail { border-left:1px solid var(--line); background:var(--soft) }
+#detail h2 { margin:0 0 9px }
+#picked:not([hidden]) + section { margin-top:24px; padding-top:20px; border-top:1px solid var(--edge) }
+#picked h2 { color:var(--accent) }
+#picked strong { display:block; font-size:20px; margin:5px 0 8px; line-height:1.3; letter-spacing:-.25px }
+#picked p { font-size:13px; margin:7px 0 15px; line-height:1.55; white-space:pre-wrap }
+#picked button { display:flex; text-align:left; align-items:center; gap:7px; width:100%; margin:5px 0; padding:8px }
+#picked button[aria-pressed=true] kbd { color:inherit; background:#ffffff4a; border-color:#0003 }
+#picked button[aria-pressed=true]::after { content:"✓"; margin-left:auto }
+dl div,.line { display:flex; justify-content:space-between; align-items:baseline; padding:7px 0; border-bottom:1px solid var(--line); gap:10px; font-size:12px }
+dt { color:var(--muted); flex:none }
+dd { text-align:right }
+details { font-size:12px; color:var(--muted); margin-top:12px }
+summary { cursor:pointer }
+#folder { margin-top:6px; user-select:all }
+#empty { display:flex; flex-direction:column; align-items:center; padding:36px 16px 10vh; text-align:center; flex:1; overflow:auto; justify-content:safe center }
+#emptyTitle { font-size:22px; letter-spacing:-.5px }
+#wave { display:flex; align-items:center; gap:4px; margin-bottom:20px; height:56px }
+#wave i { width:3px; border-radius:3px; background:var(--accent) }
+#empty button { margin-top:15px; padding:9px 16px }
+#empty p { color:var(--muted); font-size:13px; margin:6px auto; max-width:36ch }
+#history { overflow:auto; flex:1; padding:18px; background:var(--paper) }
+#history ul { max-width:850px; margin:10px auto }
+#history h2 { max-width:850px; margin:auto }
+#history li { padding:12px 0; font-size:14px }
+footer { background:var(--bg); padding:8px 14px; border-top:1px solid var(--line); gap:16px; font-size:12px; color:var(--muted); flex-wrap:wrap }
+footer span { white-space:nowrap }
+dialog { background:var(--paper); color:inherit; border:1px solid var(--edge); width:min(425px,92vw); padding:20px; border-radius:12px; box-shadow:0 16px 70px #0009 }
+dialog::backdrop { background:#06070bbb; backdrop-filter:blur(4px) }
+dialog strong { font-size:17px }
+dialog ul,dialog p { margin:12px 0 }
+dialog .line { font-size:13px }
+.dialog-end { display:flex; justify-content:flex-end; gap:8px; margin-top:18px }
+@media(max-width:1130px) {
+  .track:not(.song) { grid-template-columns:22px 32px minmax(0,1fr) 78px 123px; gap:5px; padding-inline:6px }
+  .choices button { font-size:11px; padding:2px }
+  .choices { gap:3px }
+  .choices .prefix { display:none }
+  .choices button { text-transform:capitalize }
+  .tools .spacer { display:none }
+  #undo { margin-left:auto }
+  header { gap:10px }
+}
+@media(max-width:840px) {
+  main { grid-template-columns:minmax(0,1fr) 236px }
+  #side { grid-column:1/-1; display:flex; padding:6px 10px; gap:4px; overflow-x:auto; border-bottom:1px solid var(--line) }
+  #side h2 { display:none }
+  .filter { width:auto; flex:none; white-space:nowrap }
+  main { grid-template-rows:auto minmax(0,1fr) }
+  #device { display:none }
+}
+@media(max-width:890px) {
+  .track:not(.song) { grid-template-columns:25px 32px minmax(0,1fr) 85px; gap:4px 7px }
+  .choices { grid-column:3/-1; max-width:230px }
+  .track > .ready { display:none }
+}
+@media(max-width:650px) {
+  body { overflow:auto; height:auto; min-height:100dvh }
+  main { display:flex; flex-direction:column; min-width:0 }
+  main, #rows,#detail { overflow:visible }
+  #center { min-height:38vh }
+  #detail { border:0; border-top:1px solid var(--line) }
+  #device { display:none }
+  #progress { display:none }
+  header { padding:8px 10px; gap:5px; flex-wrap:wrap }
+  .tabs button { padding:4px 7px }
+  .song,.headings { grid-template-columns:24px 32px minmax(0,1fr) minmax(0,.7fr) }
+  .song .filename,.headings .filename,#now small { display:none }
+  #transport { position:sticky; bottom:0; z-index:2; flex-wrap:wrap; gap:4px; padding:5px 10px }
+  #player { width:100%; order:3 }
+  body:has(#transport:not([hidden])) .bar { bottom:88px }
+  #songs { overflow:visible }
+  .track { scroll-margin-bottom:160px }
+  button,.choices button { min-height:38px }
+  .tools { flex-wrap:wrap }
+  #total { display:none }
+  .bar { position:sticky; bottom:0; z-index:1; padding:8px; gap:4px }
+  .bar button { padding:6px 8px }
+  .track { scroll-margin-top:60px }
+  footer { gap:6px 12px }
+}
+</style>
+<header>
+  <div class="brand"><svg class="logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path stroke="currentColor" d="M3 10v4m4-8v12"/><path d="M12 3v18"/><path stroke="currentColor" d="M17 7v10m4-7v4"/></svg><h1>libsync</h1></div>
+  <nav class="tabs" aria-label="View"><button id="review" aria-pressed="true">Review</button><button id="library" aria-pressed="false">Library</button><button id="past" aria-pressed="false">History</button></nav>
+  <div id="progress"><span id="counter">Manual sync</span><div id="meter"><div id="fill"></div></div></div>
+  <div class="spacer"></div><span id="device"></span>
+  <button id="help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
+</header>
+<div id="message" role="alert" hidden></div>
+<main id="work">
+  <aside id="side" aria-label="Filter changes"></aside>
+  <section id="center" aria-label="Review changes">
+    <div class="tools" id="tools" hidden>
+      <label id="find"><input type="search" id="search" placeholder="Find a track  /" aria-label="Find a track" disabled></label>
+      <small id="total"></small><div class="spacer"></div>
+      <button id="undo" disabled title="Undo choice (U)">Undo</button><button id="redo" disabled title="Redo choice (Shift+U)">Redo</button>
+    </div>
+    <div id="empty">
+      <div id="wave" aria-hidden="true"></div>
+      <div role="status"><strong id="emptyTitle">Reading library…</strong><p id="emptyBody"></p></div>
+      <button id="scan" class="main" disabled>Check for changes</button>
+      <button id="resume" class="main" hidden>Resume sync</button>
+    </div>
+    <div id="rows" aria-label="Changes" role="region" hidden></div>
+    <div id="actions" class="bar" hidden>
+      <span id="hint" role="status"></span><div class="spacer"></div>
+      <button id="cancel">Discard preview</button><button class="main" id="confirm" disabled>Review &amp; sync</button>
+    </div>
+  </section>
+  <aside id="detail" aria-label="Track and device details">
+    <section id="picked"></section>
+    <section><h2>Library status</h2>
+      <dl><div><dt>Tracks</dt><dd id="tracks">—</dd></div>
+        <div><dt>Server revision</dt><dd id="revision">—</dd></div>
+        <div><dt>Last sync</dt><dd id="last_sync">—</dd></div>
+        <div><dt>Last backup</dt><dd id="last_backup">—</dd></div></dl>
+      <details><summary>Connection details</summary><p id="folder"></p><p id="server"></p></details>
+    </section>
+  </aside>
+</main>
+<section id="collection" aria-label="Local music" hidden>
+  <div class="tools">
+    <input type="search" id="lookup" placeholder="Title, artist or album  /" aria-label="Search library">
+    <small id="songCount"></small>
+    <button id="reload">Refresh</button>
+  </div>
+  <div class="headings over" aria-hidden="true"><span>Track</span><span>Album</span><span class="filename">File</span></div>
+  <div id="songs"></div>
+</section>
+<section id="history" hidden><h2>Sync history</h2><ul id="sessions"></ul></section>
+<div id="transport" class="flex" hidden>
+  <div id="now" class="flex" role="status"></div>
+  <audio id="player" controls preload="none" aria-label="Track playback"></audio>
+  <button id="stop" aria-label="Stop playback">×</button>
+</div>
+<footer>
+  <span><kbd>Space</kbd> Play / pause</span>
+  <span id="scanKey"><kbd>C</kbd> Check</span><span><kbd>↑</kbd> <kbd>↓</kbd> Move</span><span><kbd>L</kbd> Laptop</span><span><kbd>S</kbd> Server</span>
+  <span><kbd>U</kbd> Undo</span><span><kbd>/</kbd> Find</span><span><kbd>⌘</kbd> <kbd>↵</kbd> Review</span><span><kbd>?</kbd> Shortcuts</span>
+</footer>
+<dialog id="shortcuts" aria-labelledby="shortcutTitle">
+  <strong id="shortcutTitle">Keyboard shortcuts</strong>
+  <ul>
+    <li class="line">Play / pause selected track <kbd>Space</kbd></li>
+    <li class="line">Library / review <kbd>B</kbd></li>
+    <li class="line">Check for changes <kbd>C</kbd></li>
+    <li class="line">Move through tracks <span>↑ ↓ or J K</span></li>
+    <li class="line">First / last track <span>Home / End</span></li>
+    <li class="line">Choose laptop / server <span>L / S</span></li>
+    <li class="line">Clear decision <kbd>Backspace</kbd></li>
+    <li class="line">Undo / redo <span>U / Shift U</span></li>
+    <li class="line">Search tracks <kbd>/</kbd></li>
+    <li class="line">Previous / next filter <span>[ ]</span></li>
+    <li class="line">History / review <kbd>H</kbd></li>
+    <li class="line">Clear filters or close dialog <kbd>Esc</kbd></li>
+    <li class="line">Review all changes <span>⌘ or Ctrl + Enter</span></li>
+  </ul>
+  <label><input id="keys" type="checkbox" checked style="min-height:0"> Enable single-key shortcuts</label>
+  <div class="dialog-end"><button id="closeHelp">Close</button></div>
+</dialog>
+<dialog id="approval" aria-labelledby="title">
+  <strong id="title">Confirm sync</strong>
+  <p id="summary"></p><ul id="counts"></ul>
+  <div class="dialog-end"><button id="back" autofocus>Back to review</button><button class="main" id="apply">Apply changes</button></div>
+</dialog>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const count = n => Number(n).toLocaleString();
+const plural = (n, noun) => count(n) + ' ' + noun + (n === 1 ? '' : 's');
+function node(tag, text, style) {
+  const n = document.createElement(tag);
+  n.textContent = text;
+  if (style) n.className = style;
+  return n;
+}
+
+const symbols = {
+  all:'M3 4h6v6H3z M15 4h6v6h-6z M3 15h6v6H3z M15 15h6v6h-6z',
+  ready:'M4 12l5 5L20 6', todo:'M12 3a9 9 0 1 0 .01 0 M12 7v5l3 2',
+  conflict:'M12 3 2 21h20Z M12 10v4m0 3v.2', rename:'M4 16 17 3l4 4L8 20l-5 1Z M14 6l4 4',
+  replace:'M3 8h17l-4-4 M21 16H4l4 4', delete:'M12 3a9 9 0 1 0 .01 0 M8 12h8',
+  tags:'M3 3h9l10 10-9 9L3 12Z M8 8h.2', upload:'M12 17V3m-6 6 6-6 6 6 M4 17v4h16v-4',
+  download:'M12 3v14m-6-6 6 6 6-6 M4 17v4h16v-4', search:'M10 3a7 7 0 1 0 .01 0 M15 15l6 6'
+};
+function icon(key) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns,'svg');
+  const path = document.createElementNS(ns,'path');
+  svg.setAttribute('class','icon '+key);
+  svg.setAttribute('viewBox','0 0 24 24');
+  svg.setAttribute('aria-hidden','true');
+  path.setAttribute('d',symbols[key] || symbols.all);
+  path.setAttribute('fill','none');
+  path.setAttribute('stroke','currentColor');
+  path.setAttribute('stroke-width','1.8');
+  path.setAttribute('stroke-linejoin','round');
+  path.setAttribute('stroke-linecap','round');
+  svg.append(path);
+  return svg;
+}
+$('find').prepend(icon('search'));
+const wave = [4,8,5,12,19,11,26,18,37,17,25,46,30,56,24,34,15,29,18,38,20,12,22,13,7,11,5,7,4];
+wave.forEach((height,i)=>{
+  const bar = node('i','');
+  bar.style.height = height+'px';
+  bar.style.opacity = 1 - Math.abs(i-14)/17;
+  $('wave').append(bar);
+});
+
+function timestamp(value) {
+  if (!value) return 'Never';
+  const date = new Date(typeof value === 'number' && value < 1e12 ? value * 1000 : value);
+  return isNaN(date) ? String(value) : date.toLocaleString(undefined, {
+    month:'short', day:'numeric', hour:'numeric', minute:'2-digit',
+    year:date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric'
+  });
+}
+
+function message(text = '', error = false) {
+  $('message').hidden = !text;
+  $('message').classList.toggle('error', error);
+  $('message').textContent = text;
+}
+
+function empty(title, body) {
+  $('emptyTitle').textContent = title;
+  $('emptyBody').textContent = body;
+  $('empty').hidden = false;
+}
+
+async function api(url, payload) {
+  const options = {cache: 'no-store'};
+  if (payload !== undefined) {
+    options.method = 'POST';
+    options.headers = {'Content-Type': 'application/json', 'X-libsync': '1'};
+    options.body = JSON.stringify(payload);
+  }
+  const response = await fetch('/api/' + url, options);
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || 'Unable to reach the library.');
+  return result;
+}
+
+let plan = null, status = {}, working = false, pending = false;
+let cursor = null, filter = 'all', visible = [];
+const decisions = new Map(), undo = [], redo = [];
+const filters = {all:'All changes',todo:'To decide',ready:'Ready',conflict:'Conflicts',
+  rename:'Renames',replace:'Replacements',delete:'Missing',tags:'Tags',upload:'Uploads',download:'Downloads'};
+const matches = (it,k) => k === 'all' || k === it.kind ||
+  (k === 'todo' && !decisions.has(it.id)) || (k === 'ready' && decisions.has(it.id));
+
+function statusView(data) {
+  status = data;
+  for (const id of ['device','folder','server']) $(id).textContent = data[id] || '—';
+  pending = Boolean(data.pending);
+  $('last_sync').textContent = timestamp(data.last_sync);
+  $('last_backup').textContent = timestamp(data.last_backup);
+  $('sessions').replaceChildren();
+  for (const h of data.history || []) {
+    const line = node('li', '', 'line');
+    line.append(node('span', h.summary), node('time', timestamp(h.at) + ' · Revision ' + h.revision));
+    $('sessions').append(line);
+  }
+  if (!$('sessions').childElementCount) $('sessions').append(node('li', 'No syncs recorded yet.', 'muted'));
+}
+
+function controls() {
+  const n = plan?.items.length || 0, missing = n - decisions.size;
+  $('tracks').textContent = count(plan?.tracks ?? status.tracks ?? 0);
+  $('revision').textContent = plan?.revision ?? status.history?.[0]?.revision ?? '—';
+  $('counter').textContent = plan ? count(decisions.size) + ' of ' + count(n) + ' ready' : 'Manual sync';
+  $('meter').hidden = !n;
+  $('fill').style.width = (n ? 100 * decisions.size / n : 0) + '%';
+  $('tools').hidden = !plan;
+  $('hint').classList.toggle('resolved', !missing);
+  $('actions').hidden = !plan?.token;
+  $('hint').textContent = missing ? count(missing)+' remaining' : 'Ready to sync';
+  $('confirm').disabled = working || !plan?.token || missing > 0;
+  $('resume').hidden = !pending;
+  $('resume').disabled = working;
+  $('scan').hidden = $('scanKey').hidden = pending || !!plan;
+  $('scan').disabled = working;
+  $('undo').hidden = $('redo').hidden = !plan;
+  $('undo').disabled = !undo.length;
+  $('redo').disabled = !redo.length;
+  $('search').disabled = !n;
+  $('total').textContent = plan ? (visible.length === n ? plural(n,'change') : visible.length+' of '+n) : '';
+  for (const [key, text] of Object.entries(filters)) {
+    const button = $('filter-'+key);
+    const size = plan?.items.filter(it => matches(it,key)).length || 0;
+    button.lastChild.textContent = count(size);
+    button.setAttribute('aria-pressed',String(filter === key));
+    button.disabled = !plan || (!size && key !== 'all' && key !== filter);
+  }
+}
+
+function buttonFor(item,choice,detail) {
+  const b = node('button','',choice.value);
+  b.value = choice.value;
+  if (detail) b.append(node('kbd',choice.value === 'local' ? 'L' : 'S'));
+  if (!detail && choice.label.startsWith('Use ')) {
+    b.setAttribute('aria-label', choice.label);
+    b.append(node('span','Use ','prefix'),document.createTextNode(choice.label.slice(4)));
+  } else b.append(document.createTextNode(choice.label));
+  b.setAttribute('aria-pressed', String(decisions.get(item.id) === choice.value));
+  b.onclick = () => choose(item, choice.value, false);
+  return b;
+}
+
+const player = $('player');
+let playing = null;
+function title(it) { return it.title || it.name.replace(/\.[^.]+$/, ''); }
+function searchable(it,query) {
+  return [it.name,it.title,it.artist,it.album].some(s=>s?.toLowerCase().includes(query));
+}
+function art(it) {
+  if (!it.cover) return node('span','♫','art');
+  const img = node('img','','art');
+  img.alt = '';
+  img.loading = 'lazy';
+  img.onerror = ()=>img.replaceWith(node('span','♫','art'));
+  img.src = it.cover===true ? '/cover/'+it.audio : it.cover;
+  return img;
+}
+function identity(it) {
+  const copy = node('div','','identity');
+  copy.title = [it.title,it.artist,it.name].filter(Boolean).join(' · ');
+  copy.append(node('div',title(it),'name'),node('div',it.artist || 'Unknown artist','artist'));
+  return copy;
+}
+function updatePlay(button) {
+  const active = playing?.audio === button.dataset.audio && !player.paused;
+  button.textContent = active ? 'Ⅱ' : '▶';
+  button.setAttribute('aria-label',(active?'Pause ':'Play ')+button.title);
+}
+function playButton(it) {
+  const b = node('button','','listen');
+  b.title = title(it)+' · '+it.source;
+  b.dataset.audio = it.audio;
+  b.disabled = !it.audio;
+  b.onclick = () => togglePlay(it);
+  updatePlay(b);
+  return b;
+}
+function stopAudio() {
+  playing = null;
+  player.pause();
+  player.removeAttribute('src');
+  player.load();
+  $('transport').hidden = true;
+}
+function togglePlay(it) {
+  if (!it?.audio) return;
+  if (playing?.audio === it.audio && !player.paused) return player.pause();
+  if (playing?.audio !== it.audio) {
+    playing = it;
+    $('transport').hidden = false;
+    $('now').replaceChildren(art(it),identity(it),node('small',it.source));
+    player.src = '/audio/'+it.audio;
+  }
+  player.play().catch(error=>{
+    if (error.name !== 'AbortError' && playing === it)
+      $('now').replaceChildren(node('small','Playback unavailable. Check the format or refresh the list.'));
+  });
+}
+for (const event of ['play','pause','ended','emptied'])
+  player.addEventListener(event,()=>document.querySelectorAll('.listen').forEach(updatePlay));
+$('stop').onclick = stopAudio;
+
+let songs = [], filtered = [], selected = null;
+function selectSong(song,focus=true) {
+  $('songs').querySelector('.current')?.classList.remove('current');
+  selected = song;
+  const row = song && $('song-'+song.audio);
+  if (!row) return;
+  row.classList.add('current');
+  if (focus) {
+    row.focus({preventScroll:true});
+    row.scrollIntoView({block:'nearest'});
+  }
+}
+function listSongs() {
+  const query = $('lookup').value.trim().toLowerCase();
+  filtered = songs.filter(it=>searchable(it,query));
+  $('songCount').textContent = plural(filtered.length,'track');
+  $('songs').replaceChildren(...filtered.map(it=>{
+    const row = node('div','','track song');
+    row.id = 'song-'+it.audio;
+    row.tabIndex = -1;
+    const album = node('span',it.album || '—','album');
+    const file = node('span',it.name,'filename');
+    file.title = it.name;
+    row.append(playButton(it),art(it),identity(it),album,file);
+    row.onclick = e=>selectSong(it,!e.target.closest('button'));
+    row.onfocusin = ()=>{if (selected!==it) selectSong(it,false);};
+    return row;
+  }));
+  if (!filtered.length) $('songs').append(node('p',songs.length?'No matching tracks':'No local tracks yet.','muted'));
+  selectSong(filtered[0],false);
+}
+async function openLibrary() {
+  if (working) return;
+  historyView(false);
+  $('work').hidden = true;
+  $('collection').hidden = false;
+  $('library').setAttribute('aria-pressed','true');
+  $('review').setAttribute('aria-pressed','false');
+  $('library').focus();
+  if (songs.length) return selectSong(selected);
+  $('songs').textContent = 'Reading local tracks…';
+  try {
+    songs = await api('library',{});
+    listSongs();
+    if (document.activeElement===$('library')) selectSong(selected);
+  } catch (error) { $('songs').textContent = error.message; }
+}
+$('library').onclick = openLibrary;
+$('lookup').oninput = listSongs;
+$('reload').onclick = () => { songs = []; openLibrary(); };
+
+function inspector() {
+  const it = visible.find(i => i.id === cursor);
+  const panel = $('picked');
+  panel.replaceChildren();
+  panel.hidden = !it;
+  if (!it) return;
+  panel.append(node('h2','Selected track'),art(it),node('strong',title(it)),
+    node('div',it.artist || 'Unknown artist'),node('small',it.name,'filename'),node('p',it.detail,'muted'));
+  if (it.default) panel.append(node('p', it.choices[0].label+' on sync'));
+  else for (const c of it.choices) panel.append(buttonFor(it,c,true));
+}
+
+function focusRow() {
+  const row = $('rows').querySelector('.current');
+  if (!row) return;
+  row.focus({preventScroll:true});
+  row.scrollIntoView({block:'nearest'});
+}
+
+function move(id,focus=true) {
+  if (!id) return;
+  const old = $('rows').querySelector('.current');
+  if (old) {
+    old.classList.remove('current');
+    old.tabIndex = -1;
+    old.removeAttribute('aria-current');
+  }
+  cursor = id;
+  const row = $('track-'+id);
+  row.classList.add('current');
+  row.tabIndex = 0;
+  row.setAttribute('aria-current','true');
+  inspector();
+  if (focus) focusRow();
+}
+
+function trackRow(item) {
+  const row = node('div','','track');
+  row.id = 'track-'+item.id;
+  row.tabIndex = -1;
+  row.setAttribute('role','group');
+  row.setAttribute('aria-label',item.name+' · '+item.detail);
+  row.onfocusin = () => { if (cursor !== item.id) move(item.id,false); };
+  row.onclick = e => { if (!e.target.closest('button')) move(item.id); };
+  const label = item.kind === 'delete' ? 'missing' : item.kind;
+  const kind = node('span','','kind '+item.kind);
+  kind.append(icon(item.kind),document.createTextNode(label[0].toUpperCase()+label.slice(1)));
+  const copy = identity(item);
+  row.append(playButton(item),art(item),copy,kind);
+  if (item.default) row.append(node('span','✓ Ready','ready'));
+  else {
+    const group = node('div','','choices');
+    for (const c of item.choices) group.append(buttonFor(item,c,false));
+    row.append(group);
+  }
+  return row;
+}
+
+function renderRows(focus=false) {
+  const query = $('search').value.trim().toLowerCase();
+  visible = plan.items.filter(it => matches(it,filter) && searchable(it,query));
+  $('rows').replaceChildren(...visible.map(trackRow));
+  $('rows').hidden = !visible.length;
+  $('empty').hidden = !!visible.length;
+  if (!visible.length) {
+    if (plan.items.length) empty('No matching changes','Press Esc to clear filters.');
+    else empty('No file differences','Sync to refresh the recovery copy.');
+    cursor = null;
+    inspector();
+  } else {
+    move(visible.find(i => i.id === cursor)?.id || visible[0].id,focus);
+  }
+  controls();
+}
+
+function setFilter(key) {
+  if (!plan) return;
+  filter = key;
+  cursor = null;
+  $('search').value = '';
+  renderRows(true);
+}
+for (const [k, label] of Object.entries(filters)) {
+  if (k === 'all' || k === 'conflict') $('side').append(node('h2', k === 'all' ? 'Review' : 'Change type'));
+  const b = node('button','','filter');
+  b.id = 'filter-'+k;
+  b.append(icon(k),node('span',label),node('small','0'));
+  b.onclick = () => setFilter(k);
+  $('side').append(b);
+}
+
+function edit(id,value,advance) {
+  const index = visible.findIndex(i => i.id === id);
+  if (value) decisions.set(id,value);
+  else decisions.delete(id);
+  cursor = id;
+  if (advance && value) {
+    const next = [...visible.slice(index+1),...visible.slice(0,index)].find(i => !decisions.has(i.id));
+    if (next) cursor = next.id;
+  }
+  if ((filter==='todo' || filter==='ready') && !visible.some(it=>matches(it,filter))) filter='all';
+  renderRows(true);
+}
+
+function choose(item,value,advance) {
+  if (!item || item.default || (value && !item.choices.some(c=>c.value===value))) return;
+  const before = decisions.get(item.id);
+  const after = before === value ? undefined : value;
+  if (before === after) return;
+  undo.push({id:item.id,before,after});
+  redo.length = 0;
+  edit(item.id,after,advance);
+}
+
+function reverse(forward) {
+  const change = (forward ? redo : undo).pop();
+  if (!change) return;
+  (forward ? undo : redo).push(change);
+  filter='all';
+  $('search').value='';
+  edit(change.id,forward ? change.after : change.before,false);
+}
+$('undo').onclick = () => reverse(false);
+$('redo').onclick = () => reverse(true);
+$('search').oninput = () => {cursor=null;renderRows();};
+
+function reset() {
+  plan = null;
+  cursor = null;
+  visible = [];
+  filter = 'all';
+  decisions.clear();
+  undo.length = redo.length = 0;
+  $('search').value = '';
+  $('rows').replaceChildren();
+  $('rows').hidden = true;
+  inspector();
+  controls();
+}
+
+function showPlan(data) {
+  plan = data;
+  for (const it of plan.items) if (it.default) decisions.set(it.id,it.default);
+  cursor = plan.items.find(i => !i.default)?.id;
+  renderRows(true);
+}
+async function request(action) {
+  if (working) return;
+  if (action==='apply' || action==='resume') { stopAudio(); songs = []; }
+  working = true;
+  const payload = action === 'apply' ? {token: plan.token, decisions: Object.fromEntries(decisions)} :
+    action === 'status' ? undefined : {};
+  reset();
+  message();
+  const applying = action === 'apply' || action === 'resume';
+  empty(applying ? 'Syncing library…' : action === 'preview' ? 'Comparing libraries…' : 'Reading local status…',
+    applying ? 'Keep this window open until verification finishes.' : '');
+  try {
+    const result = await api(action, payload);
+    if (action === 'preview') showPlan(result);
+    else {
+      statusView(result);
+      if (pending) empty('Interrupted sync', 'Resume the previously approved changes before scanning again.');
+      else if (applying) empty('Sync complete', 'Check for changes again after your next edit.');
+      else empty('Ready to compare', 'Review changes before syncing your library.');
+    }
+  } catch (err) {
+    reset();
+    if (action !== 'status') {
+      try { statusView(await api('status')); } catch { /* Keep the original error visible. */ }
+    }
+    message(err.message, true);
+    if (pending) {
+      empty('Interrupted sync', 'Resume the previously approved changes before scanning again.');
+      return;
+    }
+    empty(applying ? 'Sync could not be confirmed' : 'Comparison unavailable',
+      applying ? 'Check for changes again before retrying.' : 'Check your connection and try again.');
+  } finally {
+    working = false;
+    controls();
+  }
+}
+
+$('resume').onclick = () => request('resume');
+$('scan').onclick = () => request('preview');
+$('cancel').onclick = () => {
+  reset();
+  empty('Preview discarded', 'No changes were applied.');
+  $('scan').focus();
+};
+$('confirm').onclick = () => {
+  if (!plan || decisions.size !== plan.items.length) return;
+  const counts = new Map();
+  for (const item of plan.items) {
+    const label = item.choices.find(c => c.value === decisions.get(item.id)).label;
+    counts.set(label, (counts.get(label) || 0) + 1);
+  }
+  $('summary').textContent = counts.size ?
+    'Apply ' + plural(plan.items.length, 'change') + (visible.length !== plan.items.length ? ', including filtered changes?' : '?') :
+    'Save the current library as your sync baseline and refresh your recovery copy?';
+  $('counts').replaceChildren();
+  for (const [label,n] of counts) {
+    const row = node('li', '');
+    row.append(node('span', label), node('strong', count(n)));
+    $('counts').append(row);
+  }
+  $('apply').textContent = counts.size ? 'Apply changes' : 'Save baseline';
+  $('approval').showModal();
+};
+$('back').onclick = () => $('approval').close();
+$('apply').onclick = () => {
+  if (!$('approval').open || !plan) return;
+  $('approval').close();
+  window.scrollTo(0,0);
+  request('apply');
+};
+function historyView(show) {
+  $('collection').hidden = true;
+  $('library').setAttribute('aria-pressed','false');
+  $('history').hidden = !show;
+  $('work').hidden = show;
+  $('past').setAttribute('aria-pressed',String(show));
+  $('review').setAttribute('aria-pressed',String(!show));
+  if (!show && cursor) focusRow();
+  else $(show?'past':'review').focus();
+}
+$('past').onclick = () => historyView(true);
+$('review').onclick = () => historyView(false);
+$('help').onclick = () => $('shortcuts').showModal();
+$('closeHelp').onclick = () => $('shortcuts').close();
+
+document.addEventListener('keydown',e=>{
+  if (e.isComposing || e.altKey || document.querySelector('dialog[open]')) return;
+  const key = e.key;
+  if (e.target===player) return;
+  if (e.target===$('lookup')) {
+    if (key==='Escape') { $('lookup').value=''; listSongs(); }
+    if (['Enter','ArrowDown','Escape'].includes(key)) { e.preventDefault(); selectSong(selected); }
+    return;
+  }
+  if (e.target === $('search')) {
+    if (key==='Escape' || key==='Enter' || key==='ArrowDown') {
+      e.preventDefault();
+      if (key==='Escape') setFilter('all');
+      else focusRow();
+    }
+    return;
+  }
+  const cmd = e.ctrlKey || e.metaKey;
+  const shortcuts = $('keys').checked;
+  if (key.length===1 && !cmd && !shortcuts) return;
+  if (cmd && key!=='Enter' && key.toLowerCase()!=='z') return;
+  if (key==='?') return $('help').click();
+  if (key==='h') return historyView($('history').hidden);
+  if (key==='b') {
+    e.preventDefault();
+    return $('collection').hidden ? openLibrary() : historyView(false);
+  }
+  const browsing = !$('collection').hidden;
+  if (key===' ' && !e.target.closest('button') && $('history').hidden) {
+    e.preventDefault();
+    if (!e.repeat) togglePlay(browsing ? selected : visible.find(it=>it.id===cursor));
+    return;
+  }
+  if (browsing) {
+    if (key==='/') { e.preventDefault(); $('lookup').focus(); $('lookup').select(); }
+    if (key==='Escape') { $('lookup').value=''; listSongs(); selectSong(selected); }
+    const step = {ArrowDown:1,j:1,ArrowUp:-1,k:-1,Home:-filtered.length,End:filtered.length,PageUp:-12,PageDown:12};
+    if (Object.hasOwn(step,key)) {
+      e.preventDefault();
+      selectSong(filtered[Math.max(0,Math.min(filtered.length-1,filtered.indexOf(selected)+step[key]))]);
+    }
+    return;
+  }
+  if (!$('history').hidden || working) return;
+  if (!plan) {
+    if (key==='c' && !pending && !e.repeat) $('scan').click();
+    return;
+  }
+  if (key==='Enter' && cmd) {
+    e.preventDefault();
+    if (!e.repeat) $('confirm').click();
+    return;
+  }
+  if (key==='u' || key==='U' || (cmd && key.toLowerCase()==='z')) {
+    e.preventDefault();
+    reverse(e.shiftKey || key==='U');
+    return;
+  }
+  if (key==='/') {
+    e.preventDefault();
+    $('search').focus();
+    $('search').select();
+    return;
+  }
+  if (key==='Escape') return setFilter('all');
+  if (key==='[' || key===']') {
+    const keys=Object.keys(filters).filter(k=>!$('filter-'+k).disabled);
+    setFilter(keys[(keys.indexOf(filter)+(key==='['?-1:1)+keys.length)%keys.length]);
+    return;
+  }
+  const index = visible.findIndex(i=>i.id===cursor);
+  if (index<0) return;
+  const offsets={ArrowDown:1,ArrowUp:-1,j:1,k:-1,PageDown:12,PageUp:-12,Home:-visible.length,End:visible.length};
+  if (Object.hasOwn(offsets,key)) {
+    e.preventDefault();
+    move(visible[Math.max(0,Math.min(visible.length-1,index+offsets[key]))].id);
+  } else if (['l','s','Backspace','Delete'].includes(key)) {
+    e.preventDefault();
+    if (!e.repeat) choose(visible[index],key==='l'?'local':key==='s'?'server':undefined,true);
+  }
+});
+request('status');
+</script>
+</html>

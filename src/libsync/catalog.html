@@ -1,0 +1,680 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>libsync · Library</title>
+<style>
+:root {
+  color-scheme:dark;
+  --base:#111216; --panel:#181a20; --raised:#242731; --line:#2c2e38;
+  --ink:#f4f4fa; --dim:#acb0c0; --accent:#bcb2ff; --active:#302e48; --mint:#82debf;
+}
+* { box-sizing:border-box }
+[hidden] { display:none!important }
+body { margin:0; height:100dvh; display:flex; flex-direction:column; background:var(--base); color:var(--ink); font:13px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif; font-variant-numeric:tabular-nums }
+h1,h2,p { margin:0 }
+h1,h2 { font-size:17px; letter-spacing:-.03em; font-weight:650 }
+button,input,select,textarea { font:inherit; color:inherit; background:var(--raised); border:1px solid #3a3d49; border-radius:7px; padding:6px 10px; min-width:0 }
+input,textarea,select { background:var(--base); width:100% }
+button { cursor:pointer; font-weight:550; white-space:nowrap }
+button:disabled { cursor:default; opacity:.45 }
+button:hover:enabled { filter:brightness(1.22) }
+.primary { background:var(--accent); border-color:transparent; color:#18132b; font-weight:650 }
+:focus-visible { outline:2px solid var(--accent); outline-offset:1px }
+small,.sub,#notice,kbd { color:var(--dim); font-size:12px }
+kbd { border:1px solid #414350; border-radius:4px; font:12px monospace; padding:1px 5px }
+.line,header,footer,.box,.bar { display:flex; align-items:center; gap:10px }
+header,footer { padding:11px 16px; background:var(--panel); border-bottom:1px solid var(--line) }
+header svg { color:var(--accent); width:24px }
+.brand { width:clamp(155px,16vw,220px); gap:7px }
+#search { max-width:440px; flex:1 }
+.push { margin-left:auto }
+#notice { padding:6px 15px; color:var(--mint) }
+.error,#notice.error { color:#ff9d9d }
+main { display:flex; flex:1; min-height:0 }
+aside { display:flex; flex-direction:column; gap:2px }
+.over { font-weight:600; text-transform:uppercase; font-size:10px; letter-spacing:.1em; color:var(--dim) }
+aside .over { padding:0 9px 6px }
+aside button { display:flex; align-items:center; width:100%; gap:6px; padding:6px 9px; background:transparent; border:none; color:#d0d2dd; font-weight:450 }
+aside button:hover { background:var(--panel) }
+aside button[aria-pressed=true] { background:var(--active); color:#d6d0ff; font-weight:600 }
+aside small { margin-left:auto }
+.clip { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; min-width:0 }
+#view { display:none }
+section { min-width:0; flex:1; background:var(--panel); display:flex; flex-direction:column; border-left:1px solid var(--line) }
+.bar { padding:10px 14px; min-height:56px }
+.grid { display:grid; align-items:center; border-bottom:1px solid #252831 }
+.grid.over { background:#1d2028; padding-block:6px; border-block:1px solid var(--line) }
+input[type=checkbox] { accent-color:var(--accent); width:14px; height:14px; margin:0; cursor:pointer }
+.track { cursor:pointer; line-height:16px; font-size:12px; color:#d9dae4 }
+.track b { font-size:13px; font-weight:550; color:var(--ink) }
+.track b,.track small { display:block }
+.track.playing b { color:var(--mint) }
+.art { width:30px; height:30px; background:linear-gradient(145deg,#47435e,#292d39); border-radius:4px; overflow:hidden; position:relative; display:grid; place-items:center }
+.art::before { content:'♫'; font-size:15px; color:var(--accent) }
+.art img,.art button { position:absolute; inset:0; width:100%; height:100%; object-fit:cover }
+.art button { opacity:0; background:#101116bd; color:white; border:0; padding:0 }
+.track:is(:hover,:focus-visible,.playing) button { color:var(--accent); opacity:1 }
+#empty { text-align:center; padding:40px; color:var(--dim) }
+footer { border-top:1px solid var(--line); border-bottom:0; padding-block:8px; gap:14px }
+footer .art { width:40px; height:40px; flex:none }
+#now { flex:1 }
+audio { width:clamp(300px,42vw,650px); height:38px }
+dialog { color:var(--ink); width:min(460px,94vw); border-radius:12px; padding:20px; background:var(--panel); border:1px solid #414453; box-shadow:0 20px 60px #0006 }
+dialog::backdrop { background:#08090caa }
+dialog p,dialog label,dialog .line,#entries { overflow-wrap:anywhere; display:block; margin-top:12px }
+dialog .line { display:flex; justify-content:flex-end; flex-wrap:wrap }
+dialog input,dialog textarea,dialog select { display:block; margin-top:4px }
+textarea { resize:vertical }
+#entries { max-height:60vh; overflow:auto }
+#entries p { border-top:1px solid var(--line); padding-top:10px }
+#entries small { display:block }
+#editor { width:min(510px,94vw) }
+#editor #detail { max-height:65px; overflow:auto; margin:4px 0 }
+#modeLabel { display:flex; gap:3px; margin:12px 0 0; padding:3px; background:var(--base); border:0; border-radius:8px }
+#modeLabel label { flex:1; margin:0; padding:5px; text-align:center; cursor:pointer; border-radius:6px; position:relative }
+#modeLabel input { position:absolute; opacity:0; width:1px }
+#modeLabel label:has(:checked),.tagOption[aria-selected=true] { color:var(--accent); background:var(--active) }
+#modeLabel label:has(:focus-visible),.tagOption.candidate { outline:1px solid var(--accent) }
+#tagList { display:flex; flex-wrap:wrap; align-content:flex-start; gap:5px; height:86px; overflow:auto; margin:7px -2px 2px; padding:2px }
+.tagOption { cursor:pointer; font-size:12px; padding:3px 8px; border-radius:6px; background:var(--raised); overflow-wrap:anywhere; max-width:100% }
+.tagOption:hover { box-shadow:inset 0 0 0 1px var(--dim) }
+.tagOption span { color:var(--dim); font-size:11px; margin-left:6px }
+#fields .pair { display:grid; grid-template-columns:1.5fr 1fr; gap:10px }
+#fields .pair label { min-width:0 }
+#editor .line { position:sticky; bottom:-20px; background:var(--panel); padding:10px 0; margin:0 0 -10px }
+#editor input,#editor select { scroll-margin-block:52px }
+
+@media(max-width:860px) {
+  aside,.brand h1,#revision, .bar h2 { display:none }
+  #view { display:block; max-width:40vw; flex:1 }
+  .brand { width:auto }
+}
+@media(max-width:650px) {
+  #hint { display:none }
+  header,footer,.bar { padding:8px; gap:6px }
+  footer { flex-wrap:wrap }
+  audio { width:100%; height:32px }
+  .bar { flex-wrap:wrap; min-height:0 }
+  button { padding:6px 8px }
+  #view { max-width:unset; min-width:90px }
+  #count { font-size:11px }
+  #help { display:none }
+
+}
+</style>
+<link rel="stylesheet" href="/tree.css">
+<link rel="stylesheet" href="/filters.css">
+<link rel="stylesheet" href="/table.css">
+<link rel="stylesheet" href="/studio.css">
+<link rel="stylesheet" href="/spotify.css">
+<header>
+  <div class="brand line"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4"/></svg><h1>libsync</h1></div>
+  <button id="back" title="Previous view (Alt + Left)" aria-label="Previous view" disabled>‹</button><button id="forward" title="Next view (Alt + Right)" aria-label="Next view" disabled>›</button>
+  <input id="search" type="search" aria-label="Search tracks" placeholder="Search tracks, artists, tags…  /">
+  <small id="revision" class="push"></small>
+  <span id="connection" aria-live="polite" title="Checking the library connection">Connecting</span>
+  <button id="syncDesk" title="Review laptop changes" hidden>Sync</button>
+  <button id="spMobile" hidden>Spotify</button>
+  <button id="history">History</button><button id="help" aria-label="Keyboard shortcuts">?</button>
+</header>
+<div id="notice" hidden><span id="message" role="status"></span><button id="closeNotice" aria-label="Dismiss notification">×</button></div>
+<main>
+  <aside aria-label="Browse">
+    <div class="over">Collection</div><div id="views"></div>
+    <button id="spOpen" hidden>Spotify <small>↗</small></button>
+    <div id="lists"></div>
+  </aside>
+  <div id="split" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Playlist sidebar width"></div>
+  <section aria-label="Tracks">
+    <div class="bar">
+      <select id="view" aria-label="Collection or playlist"></select>
+      <div id="heading" class="clip"><div id="crumb" class="clip sub"></div><h2 id="title" class="clip">Library</h2></div>
+      <small id="count" role="status"></small>
+      <div class="push"></div>
+      <button id="studioToggle" aria-pressed="false" aria-controls="studio" title="Tagging workspace (B)" disabled>Tagging</button>
+      <button id="match" disabled title="Compatible key and ±3% BPM for the focused track (M)">Match</button>
+      <button id="filterToggle" title="Filter tracks (F)">Filters</button>
+      <button id="columns" title="Sort and customize columns" aria-label="Sort and customize columns">Columns</button>
+      <button id="dismiss" hidden>Dismiss</button><button id="approve" hidden>Approve</button>
+      <button id="edit" class="primary" disabled>Edit tags</button>
+    </div>
+    <div id="filters"></div>
+    <div id="scroll" role="grid" aria-label="Tracks" aria-multiselectable="true">
+      <div id="head" class="grid over" role="row" aria-rowindex="1"><span role="columnheader" class="mark"><input id="all" type="checkbox" aria-label="Select all filtered tracks"></span></div>
+      <div id="rows" role="rowgroup"></div>
+    </div>
+    <div id="empty">Loading library…</div>
+    <div id="statusbar"><span id="summary"></span><button id="allMatches" hidden></button><button id="inLists" disabled title="Playlists containing the focused track (P)">In playlists</button><button id="resetSort" hidden></button><button id="reveal" hidden>Show playing</button></div>
+  </section>
+  <div id="studio" role="region" aria-label="Tagging workspace" hidden>
+    <div class="line studioTop"><h2>Tagging</h2><small id="scope" class="push"></small><button id="hideStudio" aria-label="Close tagging panel">×</button></div>
+    <div class="line target">
+      <div class="clip"><b id="targetName" class="clip"></b><small class="clip" id="targetInfo"></small></div>
+      <button class="push" id="clearMarks" hidden>Clear marks</button>
+      <button id="priorTarget" aria-label="Previous tagging target">‹</button>
+      <button id="nextTarget" aria-label="Next tagging target">›</button>
+    </div>
+    <fieldset id="tools">
+      <div class="line"><div id="stars" role="group" aria-label="Rate tracks"></div><small id="starHint"></small><label class="advance"><input type="checkbox" id="rateNext">Rate &amp; next</label></div>
+      <form class="line" id="genreForm">
+        <input id="genreDraft" aria-label="Genre to apply" list="studioGenres" maxlength="255" autocomplete="off">
+        <datalist id="studioGenres"></datalist><button id="setGenre" disabled>Set genre</button>
+      </form>
+      <div class="line"><input type="search" id="findTag" aria-label="Find or create session tag" placeholder="Find or create a tag…" autocomplete="off" maxlength="120"><button id="newTag" hidden>Create</button><button id="openSets" title="Save and reuse tag combinations">Tag sets</button></div>
+    </fieldset>
+    <div id="palette"></div>
+    <div class="studioBottom">
+      <div class="line"><button id="draftUndo" title="Undo last change (⌘Z)">Undo</button><button id="draftRedo" title="Redo change (⇧⌘Z)">Redo</button><button id="inspect" class="primary push">Review</button></div>
+      <small id="studioHint" role="status"></small>
+    </div>
+  </div>
+</main>
+<dialog id="sets" aria-labelledby="setsTitle">
+  <h2 id="setsTitle">Tag sets</h2>
+  <p class="sub">Save shared tags in this browser. Applying a set adds its tags and keeps the others.</p>
+  <p id="commonTags"></p>
+  <form id="setForm" class="line"><input id="setName" aria-label="Set name" placeholder="Name this set" required maxlength="50"><button class="primary" id="saveSet">Save set</button></form>
+  <p id="setError" class="error" role="alert"></p><div id="setList"></div>
+  <div class="line"><button id="closeSets">Close</button></div>
+</dialog>
+<dialog id="presets" aria-labelledby="presetTitle">
+  <h2 id="presetTitle">Saved filters</h2>
+  <p class="sub">Reuse a search and its filters in any playlist. Saved in this browser.</p>
+  <form id="presetForm" class="line"><input id="presetName" required maxlength="60" aria-label="Filter name"><button id="storePreset" class="primary">Save current</button></form>
+  <p id="presetError" role="alert" class="error"></p><div id="presetList"></div>
+  <div class="line"><button id="presetClose">Close</button></div>
+</dialog>
+<dialog id="draftReview" aria-labelledby="reviewHeading">
+  <h2 id="reviewHeading"></h2><p class="sub" id="reviewInfo"></p>
+  <div id="diffs"></div><p class="error" id="draftError" role="alert"></p>
+  <div class="line"><button id="discardDraft">Discard draft</button><button id="returnDraft" autofocus>Back</button><button id="commitDraft" class="primary">Save changes</button></div>
+</dialog>
+<footer>
+  <div id="art" class="art"></div>
+  <button id="now" class="clip" disabled><b>Ready to play</b><div class="sub">Enter plays · Space pauses</div></button>
+  <audio preload="none" aria-label="Player"></audio>
+  <div class="line transport">
+    <button id="prev" aria-label="Previous track" title="Previous track · [" disabled><svg viewBox="0 0 20 20"><path d="M4 4h2v12H4zm12 0v12L7 10z"/></svg></button>
+    <button id="play" aria-label="Play" title="Play or pause · Space" disabled><svg viewBox="0 0 20 20"><path d="M6 3v14l11-7z"/></svg></button>
+    <button id="next" aria-label="Next track" title="Next track · ]" disabled><svg viewBox="0 0 20 20"><path d="M14 4h2v12h-2zM4 4v12l9-6z"/></svg></button>
+  </div>
+  <div class="line timeline"><output id="elapsed">0:00</output>
+    <input id="seek" type="range" min="0" max="1" step="0.1" value="0" aria-label="Seek in track" disabled>
+    <output id="length">0:00</output>
+  </div>
+  <div class="line loudness">
+    <button id="mute" aria-label="Mute" aria-pressed="false"><svg viewBox="0 0 20 20"><path d="M2 8h4l5-4v12l-5-4H2z"/><path d="M14 7q3 3 0 6m2-8q5 5 0 10" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+    <input id="volume" type="range" min="0" max="1" step="0.01" value="1" aria-label="Playback volume">
+  </div>
+</footer>
+<dialog id="members" aria-labelledby="memberTitle">
+  <h2 id="memberTitle">In playlists</h2>
+  <p class="sub" id="memberTrack"></p><div id="memberOptions"></div>
+  <div class="line"><button id="closeMembers">Close</button></div>
+</dialog>
+<dialog id="layout" aria-labelledby="layoutTitle">
+  <h2 id="layoutTitle">Table settings</h2>
+  <div class="line"><label>Sort by<select id="sortBy"></select></label><label>Direction<select id="direction"><option value="1">Ascending</option><option value="-1">Descending</option></select></label></div>
+  <label>Row height<select id="density"><option value="28">Compact</option><option value="34">Standard</option><option value="42">Comfortable</option></select></label>
+  <p class="sub">Drag column edges to resize. Shift-click a header to add a sort.</p>
+  <div id="fieldsList"></div>
+  <div class="line"><button id="defaults">Reset layout</button><button class="primary" id="doneLayout">Done</button></div>
+</dialog>
+<dialog id="editor" aria-labelledby="action">
+  <form id="form">
+    <h2 id="action"></h2>
+    <p class="sub" id="detail"></p>
+    <div id="fields">
+      <fieldset id="modeLabel" aria-label="Bulk tag operation">
+        <label><input type="radio" name="tagAction" value="add_labels">Add</label>
+        <label><input type="radio" name="tagAction" value="remove_labels">Remove</label>
+        <label><input type="radio" name="tagAction" value="labels">Replace</label>
+      </fieldset>
+      <label><span id="draftLabel">Tags</span> <small> · comma separated</small><input name="labels" autocomplete="off" maxlength="4096"></label>
+      <input id="tagSearch" type="text" role="combobox" aria-label="Find a tag" aria-autocomplete="list" aria-expanded="true" aria-controls="tagList" aria-describedby="tagHint" autocomplete="off" placeholder="Find or create a tag…">
+      <div id="tagList" role="listbox" aria-label="Tags on selected tracks and library suggestions" aria-multiselectable="true"></div>
+      <small id="tagHint"></small>
+      <div class="pair">
+        <label>Genre<input name="genre" autocomplete="off" list="genres"><datalist id="genres"></datalist></label>
+        <label>Rating<select name="rating"></select></label>
+      </div>
+      <label>Comments<textarea name="comments" rows="3"></textarea></label>
+      <p class="sub">Genre, rating and comments replace the selected values when changed. Original files and Rekordbox stay unchanged.</p>
+    </div>
+    <p role="alert" class="error" id="failure"></p>
+    <div class="line"><button type="button" id="cancel">Cancel</button><button class="primary" id="save">Save tags</button></div>
+  </form>
+</dialog>
+<dialog id="log" aria-labelledby="logTitle">
+  <h2 id="logTitle">Version history</h2><div id="entries"></div>
+  <div class="line"><button>Close</button></div>
+</dialog>
+<dialog id="keys" aria-labelledby="keyTitle">
+  <h2 id="keyTitle">Keyboard shortcuts</h2>
+  <p><kbd>/</kbd> Search &nbsp; <kbd>↓</kbd> Move to results</p>
+  <p><kbd>↑</kbd> <kbd>↓</kbd> Navigate &nbsp; <kbd>Shift</kbd> + arrows Select range</p>
+  <p><kbd>[</kbd> <kbd>]</kbd> Previous / next · <kbd>,</kbd> <kbd>.</kbd> Seek 10 seconds</p>
+  <p><kbd>A</kbd> Approve · <kbd>D</kbd> Dismiss in review queue, with confirmation</p>
+  <p><kbd>Space</kbd> Pause or resume · <kbd>Enter</kbd> Play focused &nbsp; <kbd>X</kbd> Toggle selection</p>
+  <p><kbd>⌘ / Ctrl</kbd> + <kbd>A</kbd> Select filtered &nbsp; <kbd>Esc</kbd> Clear</p>
+  <p><kbd>B</kbd> Tagging panel · <kbd>G</kbd> Find tag · <kbd>0–5</kbd> Rate · <kbd>Shift + 1–9</kbd> Toggle pinned tag</p>
+  <p><kbd>⌘ / Ctrl Z</kbd> Undo draft · Add Shift to redo · <kbd>⌘ / Ctrl Enter</kbd> Review</p>
+  <p><kbd>E</kbd> Edit marked tracks or cursor · <kbd>T</kbd> Find tags</p>
+  <p><kbd>⌘ / Ctrl C</kbd> Copy artist and title · <kbd>Shift + click</kbd> Select range</p>
+  <p><kbd>Home / End</kbd> First or last · <kbd>PgUp / PgDn</kbd> Jump by a page</p>
+  <p><kbd>⌘ / Ctrl</kbd> + <kbd>Enter</kbd> Save tags</p>
+  <p><kbd>P</kbd> Find the focused track in other playlists</p>
+  <p><kbd>M</kbd> Match tempo ±3% and key · Repeat on reference to clear</p>
+  <p><kbd>⌘ / Ctrl K</kbd> Find playlist or collection · <kbd>F</kbd> Filters</p>
+  <p><kbd>←</kbd> Playlist tree · <kbd>→</kbd> Expand · <kbd>Enter</kbd> Open</p>
+  <p><kbd>Alt ← / →</kbd> View history · <kbd>J</kbd> Jump to playing</p>
+  <p>Click a heading to cycle ascending, descending and original order. Shift adds a second sort. # restores playlist order.</p>
+  <p>Try <kbd>artist:"sam smith" -tag:pop bpm:120-128</kbd></p>
+  <p><kbd>?</kbd> Keyboard shortcuts</p>
+  <div class="line"><button>Close</button></div>
+</dialog>
+<dialog id="spDialog" aria-labelledby="spTitle">
+  <div class="spHead">
+    <h2 id="spTitle"><svg width="28" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 236.05 225.25"><defs><style>#spTitle .cls-1{fill:#fff;stroke-width:0px;}</style></defs><path class="cls-1" d="m122.37,3.31C61.99.91,11.1,47.91,8.71,108.29c-2.4,60.38,44.61,111.26,104.98,113.66,60.38,2.4,111.26-44.6,113.66-104.98C229.74,56.59,182.74,5.7,122.37,3.31Zm46.18,160.28c-1.36,2.4-4.01,3.6-6.59,3.24-.79-.11-1.58-.37-2.32-.79-14.46-8.23-30.22-13.59-46.84-15.93-16.62-2.34-33.25-1.53-49.42,2.4-3.51.85-7.04-1.3-7.89-4.81-.85-3.51,1.3-7.04,4.81-7.89,17.78-4.32,36.06-5.21,54.32-2.64,18.26,2.57,35.58,8.46,51.49,17.51,3.13,1.79,4.23,5.77,2.45,8.91Zm14.38-28.72c-2.23,4.12-7.39,5.66-11.51,3.43-16.92-9.15-35.24-15.16-54.45-17.86-19.21-2.7-38.47-1.97-57.26,2.16-1.02.22-2.03.26-3.01.12-3.41-.48-6.33-3.02-7.11-6.59-1.01-4.58,1.89-9.11,6.47-10.12,20.77-4.57,42.06-5.38,63.28-2.4,21.21,2.98,41.46,9.62,60.16,19.74,4.13,2.23,5.66,7.38,3.43,11.51Zm15.94-32.38c-2.1,4.04-6.47,6.13-10.73,5.53-1.15-.16-2.28-.52-3.37-1.08-19.7-10.25-40.92-17.02-63.07-20.13-22.15-3.11-44.42-2.45-66.18,1.97-5.66,1.15-11.17-2.51-12.32-8.16-1.15-5.66,2.51-11.17,8.16-12.32,24.1-4.89,48.74-5.62,73.25-2.18,24.51,3.44,47.99,10.94,69.81,22.29,5.12,2.66,7.11,8.97,4.45,14.09Z"/></svg>Spotify</h2>
+    <small id="spAccount"></small>
+    <button class="push" id="spReload" title="Reload shared results without contacting Spotify">Reload results</button>
+    <button id="spClose" aria-label="Close Spotify">×</button>
+  </div>
+  <div class="spSummary">
+    <div><strong id="spHeading">Loading shared results…</strong><div class="sub" id="spDetail"></div></div>
+    <button id="spAction" class="primary" hidden></button>
+  </div>
+  <div id="spAlert" role="alert" hidden></div>
+  <div class="spTabs" aria-label="Spotify views" role="group"></div>
+  <div class="spTools">
+    <input id="spSearch" type="search" aria-label="Search Spotify results" placeholder="Search tracks or artists…  /">
+    <select id="spFilter" aria-label="Filter by source playlist"></select>
+    <button id="spAll">Select all</button><button id="spNone">Clear</button>
+  </div>
+  <div id="spRows"></div>
+  <div class="spBottom"><small id="spNote"></small>
+    <button id="spDisconnect" class="push" hidden>Disconnect</button></div>
+</dialog>
+<script src="/spotify.js"></script>
+<script src="/tree.js"></script>
+<script src="/filters.js"></script>
+<script src="/table.js"></script>
+<script src="/studio.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const audio = document.querySelector('audio');
+const search = $('search'), rows = $('rows'), editor = $('editor'), form = $('form');
+const selected = new Set();
+const collections = ['Library','Review queue','Dismissed'];
+
+let catalog, groups, view = 0, visible = [], current = 0, anchor = 0, playerId, edit;
+function node(tag, cls, text) {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  if (text != null) el.textContent = text;
+  return el;
+}
+let noticeTimer;
+function notify(message, error = false) {
+  clearTimeout(noticeTimer);
+  if(message && !error && !catalog?.offline)noticeTimer=setTimeout(()=>notify(''),3500);
+  $('notice').hidden = !message;
+  $('notice').classList.toggle('error',error);
+  $('message').setAttribute('role',error?'alert':'status');
+  $('message').textContent = message;
+}
+$('closeNotice').onclick=()=>{notify('');if(visible.length)move(current);else search.focus();};
+async function request(path, body) {
+  const response = await fetch(path, body ? {
+    method:'POST', headers:{'Content-Type':'application/json','X-libsync':'1'}, body:JSON.stringify(body)
+  } : {cache:'no-store'});
+  if (response.status === 409) throw Object.assign(Error('The library changed. Reload and review your selection again.'),{status:409});
+  if (!response.ok) throw Error('Request failed ('+response.status+'). Reload to check the latest version.');
+  const data = await response.json();
+  if (data.error) throw Error(data.error);
+  return data;
+}
+const track = id => catalog.tracks[id];
+const tags = id => track(id).tags;
+const title = id => tags(id).title || track(id).name;
+const helperOrigin='http://127.0.0.1:8788';
+const central=location.protocol==='https:';
+let savedTracks=null;
+function connectionStatus() {
+  const offline=catalog?.offline;
+  const local=savedTracks||location.origin===helperOrigin;
+  $('connection').textContent=offline?'Saved copy':local?'Local audio':'Streaming';
+  $('connection').title=offline?'Read-only snapshot. Reload to reconnect.':local?
+    'Prefer matching files on this Mac. Stream missing files from the hub.':
+    'Using the private hub. Start dj on your Mac and reload to use local audio.';
+  $('connection').dataset.mode=offline?'offline':local?'local':'hub';
+  $('syncDesk').hidden=!local||!!offline;
+}
+function mediaUrl(kind,id) {
+  const path='/'+kind+'/'+encodeURIComponent(id);
+  const item=savedTracks?.[id];
+  return item?.sha256 && item.sha256===track(id)?.sha256 ? helperOrigin+path+'/'+item.sha256 : path;
+}
+function cover(id, box) {
+  const image = node('img');
+  image.alt = '';
+  image.style.visibility='hidden';
+  image.onload=()=>image.style.visibility='visible';
+  image.loading = 'lazy';
+  image.fetchPriority='low';
+  image.crossOrigin='anonymous';
+  image.onerror=()=>{
+    if(central && image.src.startsWith(helperOrigin+'/') && !catalog.offline){
+      image.src='/cover/'+encodeURIComponent(id);
+    }else image.remove();
+  };
+  const url=mediaUrl('cover',id);
+  if(box.id==='art')image.src=url;
+  else setTimeout(()=>{if(image.isConnected)image.src=url;},75);
+  box.replaceChildren(image);
+}
+function transport() {
+  let index=playerId?visible.indexOf(playerId):current;
+  if(playerId && playOrigin?.view===view){
+    const exact=entries.findIndex(e=>e.pos===playOrigin.pos&&e.id===playerId);
+    if(exact>=0)index=exact;
+  }
+  $('play').disabled=!playerId&&!visible.length;
+  $('prev').disabled=index<=0;
+  $('next').disabled=index<0||index>=visible.length-1;
+  return index;
+}
+function stepTrack(delta){
+  const index=transport();
+  if(index<0||!visible[index+delta])return;
+  const next=index+delta;
+  if(!playerId||index===current)jump(next,rows.contains(document.activeElement));
+  listen(visible[next],true,next);
+}
+function position() {
+  const duration=Number.isFinite(audio.duration)?audio.duration:0;
+  $('seek').disabled=!duration;
+  $('seek').max=duration||1;
+  $('seek').value=audio.currentTime;
+  $('seek').style.setProperty('--fill',(duration?audio.currentTime/duration*100:0)+'%');
+  $('elapsed').textContent=clockTime(Math.floor(audio.currentTime))||'0:00';
+  $('length').textContent=clockTime(duration||catalog?.tracks[playerId]?.tags.duration)||'0:00';
+  $('seek').setAttribute('aria-valuetext',$('elapsed').textContent+' of '+$('length').textContent);
+}
+$('now').onclick=()=>reveal();
+$('seek').onpointermove=e=>{
+  const rect=e.currentTarget.getBoundingClientRect();
+  if(Number.isFinite(audio.duration))e.currentTarget.title=clockTime(audio.duration*(e.clientX-rect.left)/rect.width);
+};
+$('prev').onclick=()=>stepTrack(-1);
+$('next').onclick=()=>stepTrack(1);
+$('play').onclick=()=>listen(playerId||visible[current]);
+$('seek').oninput=()=>{audio.currentTime=+$('seek').value;position();};
+$('mute').onclick=()=>{audio.muted=!audio.muted;};
+$('volume').oninput=()=>{audio.muted=false;audio.volume=+$('volume').value;};
+audio.onvolumechange=()=>{
+  $('mute').setAttribute('aria-pressed',audio.muted);
+  $('volume').style.setProperty('--fill',(audio.muted?0:audio.volume*100)+'%');
+};
+audio.ontimeupdate=audio.ondurationchange=audio.onemptied=position;
+function playback() {
+  transport();
+  $('play').setAttribute('aria-label',audio.paused?'Play':'Pause');
+  $('play').querySelector('path').setAttribute('d',audio.paused?'M6 3v14l11-7z':'M5 4h4v12H5zm7 0h4v12h-4z');
+  $('reveal').hidden = !playerId;
+  for (const row of rows.querySelectorAll('.playing')) {
+    row.classList.remove('playing');
+    row.querySelector('button').textContent = '▶';
+  }
+  if (playerId) {
+    for (const row of rows.querySelectorAll('[data-id="'+CSS.escape(playerId)+'"]')) {
+      row.classList.add('playing');
+      row.querySelector('button').textContent = audio.paused?'▶':'Ⅱ';
+    }
+  }
+}
+audio.onplay = audio.onpause = playback;
+audio.crossOrigin='anonymous';
+audio.onerror=()=>{
+  if(playerId && audio.src.startsWith(helperOrigin+'/play/') && central && !catalog.offline){
+    audio.src='/play/'+encodeURIComponent(playerId);
+    audio.play().catch(()=>notify('Unable to play this track.',true));
+    return;
+  }
+  notify('Playback failed. Check the connection and try again.',true);
+};
+function listen(id,restart=false,index=current) {
+  if(!id||!track(id))return;
+  if (!restart && playerId === id && !audio.paused) return audio.pause();
+  if (restart || playerId !== id || audio.error) {
+    playerId = id;
+    playOrigin={view,pos:entries[index]?.pos};
+    $('reveal').hidden = false;
+    audio.src = mediaUrl('play',id);
+    position();transport();cover(id,$('art'));
+    const t=tags(id);
+    const info=[+t.bpm>0?Number(t.bpm).toFixed(1)+' BPM':'',t.key,t.artist||track(id).name].filter(Boolean).join(' · ');
+    $('now').replaceChildren(node('b','clip',title(id)),node('div','sub clip',info));
+    $('now').disabled=false;
+    $('now').title='Show '+title(id)+' · '+info;
+  }
+  audio.play().catch(e => { if (e.name !== 'AbortError') notify('Unable to play this track.',true); });
+}
+const tagSearch=$('tagSearch'), tagList=$('tagList'), draft=form.elements.labels;
+function tagNames(value="") {
+  return value.split(',').map(s=>s.trim()).filter(Boolean);
+}
+function prepareTags(ids) {
+  const vocabulary=new Map(), genres=new Set(), targets=new Set(ids);
+  for(const [id,item] of Object.entries(catalog.tracks)) {
+    if(item.tags.genre)genres.add(item.tags.genre);
+    const seen=new Set();
+    for(const name of tagNames(item.tags.labels||'')) {
+      const key=name.toLowerCase();
+      if(seen.has(key))continue;
+      seen.add(key);
+      if(!vocabulary.has(key))vocabulary.set(key,{key,name,count:0,uses:0});
+      const entry=vocabulary.get(key);
+      entry.uses++;
+      if(targets.has(id))entry.count++;
+    }
+  }
+  $('genres').replaceChildren(...[...genres].sort().map(name=>new Option(name,name)));
+  edit.vocabulary=[...vocabulary.values()].sort((a,b)=>
+    b.count-a.count||b.uses-a.uses||a.name.localeCompare(b.name));
+  tagSearch.value='';
+  setTagMode();
+}
+function setTagMode() {
+  const mode=form.elements.tagAction.value;
+  $('draftLabel').textContent=edit.ids.length===1?'Tags':
+    mode==='labels'?'Replace all tags with':mode==='add_labels'?'Tags to add':'Tags to remove';
+  $('tagHint').textContent=edit.ids.length>1&&mode==='labels'?
+    'Replaces every existing tag on these tracks.':'↑ ↓ Browse · Enter toggles · ⌘ / Ctrl + Enter saves';
+  paintTags();
+}
+function paintTags() {
+  const query=tagSearch.value.trim().toLowerCase();
+  const chosen=new Set(tagNames(draft.value).map(x=>x.toLowerCase()));
+  const remove=form.elements.tagAction.value==='remove_labels';
+  const matches=edit.vocabulary.filter(t=>(!remove||t.count)&&t.key.includes(query));
+  if(query)matches.sort((a,b)=>Number(b.key.startsWith(query))-Number(a.key.startsWith(query)));
+  if(query&&!remove&&!query.includes(',')&&!matches.some(t=>t.key===query)) {
+    matches.push({name:tagSearch.value.trim(),key:query,count:0,create:true});
+  }
+  tagList.replaceChildren();
+  tagSearch.removeAttribute('aria-activedescendant');
+  edit.candidate=-1;
+  for(const item of matches) {
+    const active=chosen.has(item.key);
+    const option=node('div','tagOption',(active?'✓ ':'')+(item.create?'Create “'+item.name+'”':item.name));
+    option.id='tagChoice'+tagList.childElementCount;
+    option.setAttribute('role','option');
+    option.setAttribute('aria-selected',String(active));
+    if(item.count&&edit.ids.length>1)option.append(node('span','',item.count===edit.ids.length?'all':item.count+'/'+edit.ids.length));
+    option.onclick=()=>toggleTag(item);
+    option.item=item;
+    tagList.append(option);
+  }
+  if(!matches.length)tagList.append(node('small','',query?'No matching tags':'No tags yet'));
+  tagList.scrollTop=0;
+  if(query&&matches.length)highlightTag(Math.max(0,matches.findIndex(x=>!x.create&&x.key===query)));
+}
+function highlightTag(index) {
+  const options=tagList.querySelectorAll('[role=option]');
+  if(!options.length)return;
+  options[edit.candidate]?.classList.remove('candidate');
+  edit.candidate=(index+options.length)%options.length;
+  const active=options[edit.candidate];
+  active.classList.add('candidate');
+  tagSearch.setAttribute('aria-activedescendant',active.id);
+  active.scrollIntoView({block:'nearest'});
+}
+function toggleTag(item) {
+  $('failure').textContent='';
+  const names=tagNames(draft.value);
+  const rest=names.filter(name=>name.toLowerCase()!==item.key);
+  if(rest.length===names.length)rest.push(item.name);
+  if(item.create)edit.vocabulary.unshift({...item,create:false});
+  draft.value=rest.join(', ');
+  const keep=!tagSearch.value;
+  const index=[...tagList.children].findIndex(o=>o.item===item);
+  tagSearch.value='';
+  paintTags();
+  tagSearch.focus({preventScroll:true});
+  if(keep)highlightTag(index);
+}
+tagSearch.oninput=paintTags;
+draft.oninput=()=>{
+  paintTags();
+  const known=new Set(edit.vocabulary.map(t=>t.key));
+  const extra=tagNames(draft.value).filter(t=>!known.has(t.toLowerCase()));
+  $('failure').textContent=extra.length?'New tags to review · '+extra.join(', '):'';
+};
+draft.onkeydown=e=>{
+  if(e.key==='Enter'&&!e.metaKey&&!e.ctrlKey){
+    e.preventDefault();
+    $('save').focus();
+  }
+};
+$('modeLabel').onchange=setTagMode;
+tagSearch.onkeydown=e=>{
+  if(e.isComposing||e.ctrlKey||e.metaKey||e.altKey)return;
+  if(e.key==='ArrowDown'||e.key==='ArrowUp') {
+    e.preventDefault();
+    highlightTag(edit.candidate<0?(e.key==='ArrowUp'?-1:0):edit.candidate+(e.key==='ArrowUp'?-1:1));
+  } else if(e.key==='Enter') {
+    e.preventDefault();
+    if(edit.candidate>=0)toggleTag(tagList.children[edit.candidate].item);
+  } else if(e.key==='Escape'&&tagSearch.value) {
+    e.preventDefault();tagSearch.value='';paintTags();
+  }
+};
+function openTagPicker() {
+  openEdit();
+  if(editor.open)tagSearch.focus();
+}
+function openEdit(review) {
+  if (!catalog || catalog.offline || !visible.length) return;
+  if(studio.pending()){studio.review();return;}
+  const ids = selected.size ? [...selected] : [visible[current]];
+  const action = review === 'approved' ? 'Approve' : review ? 'Dismiss' : 'Edit tags for';
+  $('action').textContent = action+' '+ids.length+' track'+(ids.length === 1 ? '' : 's');
+  $('detail').textContent = ids.length === 1 ? title(ids[0])+' · '+track(ids[0]).name :
+    ids.slice(0,3).map(title).join(' · ')+(ids.length>3?' +'+(ids.length-3)+' more':'');
+  if(!ids.includes(visible[current]))$('detail').textContent+=' · Cursor track excluded.';
+  if (review) $('detail').textContent += review === 'approved' ? ' · Add to the library.' : ' · Move to Dismissed. Keep the file.';
+  $('fields').hidden = !!review;
+  $('save').textContent = review ? action : 'Save tags';
+  $('failure').textContent = '';
+  edit = {ids,review,initial:{}};
+  $('modeLabel').hidden = ids.length===1;
+  form.elements.tagAction.value = ids.length===1 ? 'labels' : 'add_labels';
+  for (const key of ['labels','genre','rating','comments']) {
+    const input = form.elements[key];
+    const values = new Set(ids.map(id => tags(id)[key] || ''));
+    const mixed = values.size !== 1;
+    if (key==='labels' && ids.length>1) {
+      input.value = edit.initial[key] = '';
+      input.placeholder = 'e.g. warm, deep';
+      continue;
+    }
+    if (key === 'rating') {
+      input.replaceChildren();
+      if (mixed || !tags(ids[0]).rating) input.add(new Option(mixed ? 'Mixed · keep unchanged' : 'Unrated',''));
+      for (let i=0; i<=5; i++) input.add(new Option('★'.repeat(i) || 'No stars',i));
+    }
+    input.placeholder = mixed ? 'Mixed · leave unchanged' : '';
+    input.value = mixed ? '' : [...values][0];
+    edit.initial[key] = input.value;
+  }
+  if(!review)prepareTags(ids);
+  editor.showModal();
+  if (!review) tagSearch.focus(); else $('cancel').focus();
+}
+$('edit').onclick = () => openEdit();
+$('dismiss').onclick = () => openEdit('dismissed');
+$('approve').onclick = () => openEdit('approved');
+$('cancel').onclick = () => editor.close();
+editor.oncancel = e => { if ($('save').disabled) e.preventDefault(); };
+editor.onkeydown = e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !edit.review) {
+    e.preventDefault();
+    form.requestSubmit();
+  }
+};
+form.onsubmit = async e => {
+  e.preventDefault();
+  if ($('save').disabled) return;
+  if(!edit.review && tagSearch.value.trim()) {
+    $('failure').textContent='Choose a tag with Enter or clear the search before saving.';
+    tagSearch.focus();return;
+  }
+  const changes = {};
+  if (edit.review) changes.review = edit.review;
+  else for (const [key,value] of Object.entries(edit.initial)) {
+    const next = form.elements[key].value;
+    if (value !== next) changes[key==='labels' ? form.elements.tagAction.value : key] = next;
+  }
+  if (!Object.keys(changes).length) { $('failure').textContent = 'Change at least one field.'; return; }
+  $('save').disabled = $('cancel').disabled = true;
+  try {
+    const result = await request('/edit',{revision:catalog.revision,ids:edit.ids,changes});
+    delete changes.add_labels;
+    delete changes.remove_labels;
+    for (const id of edit.ids) {
+      if (result.labels) tags(id).labels = result.labels[id];
+      Object.assign(tags(id),changes);
+
+    }
+    catalog.revision = result.revision;
+    editor.close();
+    rebuild(false);
+    if (visible.length) move(current); else search.focus();
+    notify('Saved revision '+result.revision+' · '+edit.ids.length+' updated');
+  } catch (error) { $('failure').textContent = error.message; }
+  finally { $('save').disabled = $('cancel').disabled = false; }
+};
+$('syncDesk').onclick=()=>window.open('http://127.0.0.1:8789/','_blank','noopener,noreferrer');
+$('help').onclick = () => $('keys').showModal();
+for (const id of ['keys','log']) $(id).querySelector('button').onclick = () => $(id).close();
+$('history').onclick = async () => {
+  $('entries').textContent = 'Loading…';
+  $('log').showModal();
+  try {
+    const entries = await request(central&&catalog?.offline?helperOrigin+'/saved-history':'/history');
+    $('entries').replaceChildren();
+    for (const entry of entries) {
+      const line = node('p','',entry.summary);
+      line.append(node('small','','Revision '+entry.revision+' · '+new Date(entry.at).toLocaleString()));
+      $('entries').append(line);
+    }
+  } catch (error) { $('entries').textContent = error.message; }
+};
+const studio=taggingStudio();
+if(central)spotifyPanel();
+startLibrary();
+</script>
+</html>

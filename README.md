@@ -8,6 +8,40 @@ libsync is a collection of tools for managing your music library across differen
 - **Analyze**: Analyze your Rekordbox library for insights and statistics
 - **Identify**: Identify songs from recordings or YouTube sets using audio fingerprinting
 
+## Self-hosted library
+
+The [private hub](docs/catalog.md) adds a PostgreSQL catalog, playback,
+a private web interface, manual review, bulk tags, read-only Spotify playlist
+comparison and explicit laptop sync. Start with the lab
+before attaching an existing collection.
+
+## Try the two-user sync lab
+
+From a checkout with uv, run `make lab`. Open the two local links in the
+terminal. Start with Jade and choose **Check for changes**. Review a rename,
+an upload, a download and two competing values for the same tag. Confirm,
+then check Indigo. The lab generates its own WAVs and uses temporary client
+folders and a temporary local server. Ctrl+C ends the session and discards
+the lab. Do not put personal files in it.
+
+See the [testing and recovery guide](docs/library-lab.md) for the CLI,
+PostgreSQL rehearsal and current limits. This is an experimental sync engine.
+The existing `libsync sync` command still talks to Spotify.
+
+## Offline library preview (source checkout)
+
+Run `python -m libsync.library scan /path/to/music` from an installed checkout.
+Save the JSON outside the music folder. Keep these inventories private.
+Use `python -m libsync.library preview base.json local.json server.json`
+to compare two scans against the last verified inventory shared by both sides.
+These commands work offline, independently of the Spotify sync command.
+
+Only flat folders are supported. The scanner hashes audio files and rejects
+empty, changing or ambiguous libraries. Review possible renames alongside
+their missing and added paths. Tag edits and audio replacements both change
+the file hash. A missing path needs investigation before any deletion.
+This preview makes no changes and does not establish a sync baseline.
+
 ## Installation from GitHub
 
 Use Python 3.11 or newer. Run the CLI directly with uv:

@@ -1,5 +1,8 @@
 # Contributing to libsync
 
+Write the product name as `libsync` in all contexts, including headings and
+the start of a sentence. Use the same spelling for the package and repository.
+
 Thank you for your interest in contributing to libsync! This guide will help you set up your development environment and understand our development workflow.
 
 ## Development Setup
