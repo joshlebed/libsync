@@ -1,13 +1,13 @@
-# Soulseek Client for lib-sync: Engineering Report
+# Soulseek Client for libsync: Engineering Report
 
 > Research artifact. Investigates the Soulseek/SoulseekQt protocol + the locally
 > installed client, and proposes how to build a programmatic search/download
-> client for lib-sync. Protocol claims were cross-checked against Nicotine+
+> client for libsync. Protocol claims were cross-checked against Nicotine+
 > (`slskmessages.py`, `SLSKPROTOCOL.md`), aioslsk, Soulseek.NET, and Museek+.
 
 ## 1. Executive Summary & Recommended Build Approach
 
-**Build a Python `soulseek/` subpackage inside lib-sync on top of [`aioslsk`](https://github.com/JurgenR/aioslsk) (pure-Python asyncio Soulseek client), driving an interactive Textual `DataTable` picker per track, and authenticating with a *dedicated second free Soulseek account* — not the SoulseekQt credentials.** This is the single decisive recommendation. aioslsk is the only actively maintained, pip-installable, in-process Soulseek library with first-class async `login`/`search`/`download`, so we avoid subprocess/.NET/Node glue. lib-sync already emits `Artist - Title` strings and already calls `asyncio.run` from `cli.py`, so the feature drops in cleanly alongside `spotify/` and `id/`. We deliberately do **not** reuse the on-disk SoulseekQt password despite having proven it is recoverable in cleartext, because the Soulseek server enforces **one connection per username** — logging in as `joshlebed` would kick the user's running SoulseekQt session (and vice versa). A separate account sidesteps that constraint entirely for free.
+**Build a Python `soulseek/` subpackage inside libsync on top of [`aioslsk`](https://github.com/JurgenR/aioslsk) (pure-Python asyncio Soulseek client), driving an interactive Textual `DataTable` picker per track, and authenticating with a *dedicated second free Soulseek account* — not the SoulseekQt credentials.** This is the single decisive recommendation. aioslsk is the only actively maintained, pip-installable, in-process Soulseek library with first-class async `login`/`search`/`download`, so we avoid subprocess/.NET/Node glue. libsync already emits `Artist - Title` strings and already calls `asyncio.run` from `cli.py`, so the feature drops in cleanly alongside `spotify/` and `id/`. We deliberately do **not** reuse the on-disk SoulseekQt password despite having proven it is recoverable in cleartext, because the Soulseek server enforces **one connection per username** — logging in as `joshlebed` would kick the user's running SoulseekQt session (and vice versa). A separate account sidesteps that constraint entirely for free.
 
 ---
 
@@ -99,7 +99,7 @@ File format (little-endian): a `uint32` record count, then records of `keylen / 
 |---|---|
 | **(a) Reuse SoulseekQt creds** | Rejected — kicks the user's GUI session; password-in-Documents reuse is also a smell. |
 | **(b) Separate dedicated account** ✅ | **Recommended.** Registration is implicit (first login claims the name); cost is $0. This is exactly what `sldl`/slskd users do. The bot and SoulseekQt coexist freely. |
-| **(c) Single multiplexing proxy (one slskd daemon holding the one connection, both GUI + bot talking to it)** | Possible but heavyweight; true simultaneous independent GUI + bot is impossible by protocol, so a proxy is the *only* way to "share" — overkill for lib-sync. |
+| **(c) Single multiplexing proxy (one slskd daemon holding the one connection, both GUI + bot talking to it)** | Possible but heavyweight; true simultaneous independent GUI + bot is impossible by protocol, so a proxy is the *only* way to "share" — overkill for libsync. |
 
 Store the second account's password durably (no recovery exists) — `.env` alongside the existing `SPOTIPY_*` vars, or Keychain. Optionally a small donation buys privileges (queue priority over non-privileged users + a permanent non-recycled username) via `CheckPrivileges` (code 92); not required.
 
@@ -115,13 +115,13 @@ Store the second account's password durably (no recovery exists) — `.env` alon
 | Nicotine+ `pynicotine` | Python/GTK | Reference only | Owns the canonical protocol doc; **no stable API**, GTK-coupled — do not import. |
 | f-hj/slsk-client (Node), jgchk/soulseek-ts, bh90210/soul (Go), oknozor/vessel (Rust) | — | Skip | Stale and/or unlicensed; none beats aioslsk for Python. |
 
-**Recommendation: build on aioslsk in-process**, wrapped behind a thin adapter so the GPL-3.0 dependency is isolated (ship it as an optional extra, `lib-sync[soulseek]`, or as its own subpackage — a licensing call for the human, since lib-sync is MIT). Port the ranking heuristics from sockseek's `ResultSorter`/`FileConditions` rather than depending on it. Keep **shell-out to sockseek as a documented fallback** behind a feature flag for hard-to-match tracks.
+**Recommendation: build on aioslsk in-process**, wrapped behind a thin adapter so the GPL-3.0 dependency is isolated (ship it as an optional extra, `libsync[soulseek]`, or as its own subpackage — a licensing call for the human, since libsync is MIT). Port the ranking heuristics from sockseek's `ResultSorter`/`FileConditions` rather than depending on it. Keep **shell-out to sockseek as a documented fallback** behind a feature flag for hard-to-match tracks.
 
 > **Beta caveat (verified):** aioslsk is Development Status 4 / Beta. Wrap it defensively, pin the version, and confirm field names (`SearchResult.username/has_free_slots/queue_size/avg_speed/shared_items`, `FileData.filename/filesize/extension/attributes`) against the installed release before committing.
 
 ---
 
-## 6. Proposed Architecture for lib-sync
+## 6. Proposed Architecture for libsync
 
 ### Module layout — `src/libsync/soulseek/`
 
@@ -202,7 +202,7 @@ class CandidatePicker(App):
 
 ### Where files land
 
-Default download dir `~/.libsync/downloads` (set `settings.shares.download`), mirroring lib-sync's existing `~/.libsync/data/` convention. **Share at least one real folder** to avoid leecher bans (see §7).
+Default download dir `~/.libsync/downloads` (set `settings.shares.download`), mirroring libsync's existing `~/.libsync/data/` convention. **Share at least one real folder** to avoid leecher bans (see §7).
 
 ---
 
@@ -210,10 +210,10 @@ Default download dir `~/.libsync/downloads` (set `settings.shares.download`), mi
 
 - **Sharing is mandatory etiquette.** The ToS says share only files you may legally share; empty-share **leechers get banned**. Configure aioslsk to share at least one non-trivial real folder.
 - **IP exposure (inherent to P2P).** File bytes flow directly peer-to-peer, so peers see your real IP. Surface this to the user.
-- **Copyright.** Most content on the network is copyrighted; downloading is the user's legal responsibility. lib-sync should make no claims of legality.
+- **Copyright.** Most content on the network is copyrighted; downloading is the user's legal responsibility. libsync should make no claims of legality.
 - **Rate limits.** The server bans ~30 min for excessive searches — enforce the ~34-searches / 220-s limiter and cache aggressively.
 - **One-connection-per-username** (see §4) — handle `Relogged` (code 41) as a clean, non-reconnecting shutdown.
-- **Licensing.** aioslsk (GPL-3.0) / sockseek (AGPL/GPL-3.0) vs lib-sync (MIT) — isolate the GPL dependency behind an optional extra; human decision required before merge.
+- **Licensing.** aioslsk (GPL-3.0) / sockseek (AGPL/GPL-3.0) vs libsync (MIT) — isolate the GPL dependency behind an optional extra; human decision required before merge.
 
 ---
 

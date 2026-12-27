@@ -19,7 +19,7 @@ def export_failed_matches_to_file(failed_matches: list[RekordboxTrack]):
     ) as file:
         file.write(
             "The below files were not found on Spotify. "
-            + "Consider updating the metadata before re-running lib-sync.\n"
+            + "Consider updating the metadata before re-running libsync.\n"
         )
         for line in failed_matches:
             file.write(f"\t{line}\n")
