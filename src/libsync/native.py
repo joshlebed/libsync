@@ -14,13 +14,14 @@ from pathlib import Path
 from libsync.exchange import (
     INBOX,
     digest,
-    inspect,
+    inspect_export,
     normalized,
     observation_diff,
     package,
     parse_export,
     playlist_key,
 )
+from libsync.prep import receipt_current, same_observation
 
 
 def approved(state):
@@ -59,7 +60,15 @@ class Native:
         self.lock = threading.Lock()
         self.baseline = None
         self.pending = None
+        self.plan = None
         self.out = None
+        # None means no local observation this session. An empty dict means none matched.
+        self.inspected = None
+
+    def _matches_export(self, uid, receipt):
+        return self.inspected is None or (
+            uid in self.inspected and same_observation(receipt, self.inspected[uid])
+        )
 
     def _secure(self):
         self.root.mkdir(mode=0o700, exist_ok=True)
@@ -79,6 +88,8 @@ class Native:
         data, state, ledger = self._context()
         records = []
         here = data["device"]
+        synced = data["state"] == state
+        baseline = hashlib.sha256(self.baseline).hexdigest() if self.baseline else ""
         for uid, t in sorted(
             approved(state).items(),
             key=lambda pair: pair[1]["tags"].get("admitted", ""),
@@ -89,6 +100,10 @@ class Native:
             other = ledger["published"].get(uid)
             current = bool(
                 native
+                and local
+                and local["sha256"] == t["sha256"]
+                and receipt_current(native, t, state["revision"])
+                and self._matches_export(uid, native)
                 and native["sha256"] == t["sha256"]
                 and not _gaps(native, t)
                 and other
@@ -97,6 +112,7 @@ class Native:
             records.append(
                 dict(
                     uid=uid,
+                    receipt=t["tags"]["receipt"],
                     name=t["name"],
                     playlists=json.loads(t["tags"]["filing"]),
                     local=bool(local and local["sha256"] == t["sha256"]),
@@ -104,14 +120,12 @@ class Native:
                     ready=bool(
                         current
                         and native.get("signoff")
-                        and native["revision"] == state["revision"]
-                        and data["state"] == state
+                        and local == t
                         and ledger["active"] == here
                     ),
                     canCheck=bool(
                         current
-                        and native["revision"] == state["revision"]
-                        and data["state"] == state
+                        and synced
                         and t["tags"]["prep"] == "filed"
                         and ledger["active"] == here
                     ),
@@ -130,9 +144,9 @@ class Native:
                         and native["revision"] == state["revision"]
                         and not native.get("sourceReferenced", True)
                         and ledger["active"] == here
-                        and data["state"] == state
-                        and self.baseline
-                        and native["xml"] == hashlib.sha256(self.baseline).hexdigest()
+                        and synced
+                        and baseline
+                        and native["xml"] == baseline
                     ),
                     prep=t["tags"].get("prep"),
                 )
@@ -144,13 +158,27 @@ class Native:
             generation=ledger["generation"],
             hub=state["hub"],
             revision=state["revision"],
-            synced=data["state"] == state,
+            synced=synced,
             entries=records,
-            baseline=hashlib.sha256(self.baseline).hexdigest() if self.baseline else "",
+            baseline=baseline,
+            package=self.out.name if self.out else "",
+            canOffer=bool(
+                baseline
+                and synced
+                and ledger["published"]
+                and all(
+                    r["xml"] == baseline
+                    and r["revision"] == state["revision"]
+                    and self._matches_export(uid, r)
+                    for uid, r in ledger["published"].items()
+                )
+            ),
         )
 
     def observe(self, raw):
         with self.lock:
+            self.plan = self.pending = self.baseline = None
+            self.inspected = {}
             observed = parse_export(raw)
             if observed["product"].lower() != "rekordbox":
                 raise ValueError(
@@ -167,7 +195,7 @@ class Native:
                 for uid, t in tracks.items()
                 if uid in local and local[uid]["sha256"] == t["sha256"]
             ]
-            scan = inspect(state, self.client.music, ids, raw)["tracks"] if ids else {}
+            scan = inspect_export(state, self.client.music, ids, observed)["tracks"] if ids else {}
             names = {
                 normalized(Path(r["path"]).name)
                 for r in observed["tracks"].values()
@@ -176,15 +204,19 @@ class Native:
             for uid, t in tracks.items():
                 row = scan.get(uid, {"state": "sync first"})
                 issues = _gaps(row, t)
-                if uid in prior and prior[uid]["id"] != row.get("id"):
+                present = row["state"] == "present"
+                if present and uid in prior and prior[uid]["id"] != row["id"]:
                     issues.append("native track ID changed")
                 previous = ledger["published"].get(uid)
-                mismatch = previous and previous["preparation"] != row.get("preparation")
+                mismatch = present and previous and previous["preparation"] != row["preparation"]
                 if mismatch and previous["device"] != data["device"]:
                     issues.append("cue or grid conflict")
                 summary = dict(
                     name=t["name"],
                     issues=issues,
+                    expected={key: t["tags"][key] for key in ("artist", "title")},
+                    previousMarks=len(previous["cues"]) if previous else 0,
+                    previousSegments=len(previous["tempo"]) if previous else 0,
                     marks=row.get("marks", 0),
                     loops=row.get("loops", 0),
                     segments=row.get("tempo", 0),
@@ -228,11 +260,15 @@ class Native:
             if previous_file.is_file() and not previous_file.is_symlink():
                 diff = observation_diff(parse_export(previous_file.read_bytes()), observed)
             self.baseline = raw
+            self.inspected = evidence
             token = secrets.token_urlsafe(24)
             self.pending = (token, time.monotonic() + 1800, state, ledger["generation"], evidence)
             return dict(
                 tracks=report,
                 valid=list(evidence),
+                outstanding=sorted(ledger["published"].keys() - evidence.keys()),
+                generation=ledger["generation"],
+                revision=state["revision"],
                 token=token,
                 xml=observed["sha256"],
                 total=len(observed["tracks"]),
@@ -306,7 +342,7 @@ class Native:
         with tempfile.NamedTemporaryFile(dir=self.root, delete=False) as f:
             f.write(self.baseline)
         os.replace(f.name, self.root / "last-verified.xml")
-        self.pending = None
+        self.pending = self.plan = None
         return dict(verified=len(rows))
 
     def _download_plan(self, body):
@@ -314,8 +350,6 @@ class Native:
         device = data["device"]
         if not (ledger["active"] == device or (ledger["offered"] and ledger["offered"] != device)):
             raise ValueError("Claim this Mac or wait for handoff first.")
-        if not self.baseline:
-            raise ValueError("Inspect a fresh native XML before preparing the batch.")
         selected = body.get("ids")
         tracks = approved(state)
         if (
@@ -359,7 +393,7 @@ class Native:
                     markers=bool(not ids and uid in ledger["published"]),
                 )
             )
-        self.pending = (
+        self.plan = (
             preview["token"],
             time.monotonic() + 1800,
             state,
@@ -370,19 +404,15 @@ class Native:
 
     def _apply(self, body):
         data, state, ledger = self._current(body)
-        if (
-            not self.pending
-            or self.pending[0] != body.get("token")
-            or not isinstance(self.pending[-1], tuple)
-        ):
+        if not self.plan or self.plan[0] != body.get("token"):
             raise ValueError("Preview the import first")
-        token, expires, remote, generation, ids = self.pending
+        token, expires, remote, generation, ids = self.plan
         if generation != ledger["generation"] or state != remote or time.monotonic() > expires:
             raise ValueError("Preview expired")
         preview = getattr(self.client, "_preview", None)
         if not preview or token != preview[0]:
             raise ValueError("Sync preview changed")
-        self.pending = None
+        self.pending = self.plan = None
         if remote != data["state"] or preview[3]:
             self.client.apply(token, {i["id"]: i["default"] for i in preview[3]})
         if self.client.read()["state"] != state:
@@ -398,6 +428,9 @@ class Native:
             handoff=ledger["published"],
         )
         self.out = Path(result["directory"])
+        if result["new"] or result["playlists"]:
+            # Do not prepare a second set of additions against the pre-import XML.
+            self.baseline = None
         return result
 
     def action(self, body):
@@ -406,6 +439,11 @@ class Native:
             if action == "status":
                 return self.status()
             if action == "plan":
+                if (
+                    not self.baseline
+                    or body.get("baseline") != hashlib.sha256(self.baseline).hexdigest()
+                ):
+                    raise ValueError("Inspect a fresh native XML before preparing the batch.")
                 return self._download_plan(body)
             if action == "prepare":
                 return self._apply(body)
@@ -413,22 +451,29 @@ class Native:
                 action == "reveal"
                 and sys.platform == "darwin"
                 and self.out
+                and body.get("package") == self.out.name
                 and self.out.parent == self.root
                 and not self.out.is_symlink()
             ):
                 subprocess.run(["/usr/bin/open", str(self.out)], check=True, timeout=10)
                 return {}
             if action in ("verify", "accept"):
-                if not self.pending or not isinstance(self.pending[-1], dict):
+                if not self.pending:
                     raise ValueError("Inspect a fresh native export first.")
                 return self._publish(body, action)
             data, state, ledger = self._current(body)
+            if action in ("offer", "cleanup", "check") and body.get("baseline") != (
+                hashlib.sha256(self.baseline).hexdigest() if self.baseline else ""
+            ):
+                raise ValueError("The inspected export changed. Refresh and review the tracks.")
             if action == "cleanup":
                 uid = body.get("uid")
                 if (
                     uid not in approved(state)
                     or data["state"] != state
                     or not self.baseline
+                    or not self.inspected
+                    or uid not in self.inspected
                     or not body.get("confirmed")
                 ):
                     raise ValueError("Verify the current export before cleanup")
@@ -456,6 +501,9 @@ class Native:
                 uid = body.get("uid")
                 if uid not in approved(state) or data["state"] != state:
                     raise ValueError("Sync before checking prep.")
+                native = ledger["devices"].get(data["device"], {}).get(uid)
+                if not native or not self._matches_export(uid, native):
+                    raise ValueError("Verify the latest native export before signing off.")
                 track = state["tracks"][uid]
                 self.client._check_folder(data)
                 path = self.client.music / track["name"]
@@ -469,7 +517,10 @@ class Native:
                     raise ValueError("Sync and verify the current export first.")
                 checkpoint = hashlib.sha256(self.baseline).hexdigest()
                 if not ledger["published"] or any(
-                    r["xml"] != checkpoint for r in ledger["published"].values()
+                    r["xml"] != checkpoint
+                    or r["revision"] != state["revision"]
+                    or not self._matches_export(uid, r)
+                    for uid, r in ledger["published"].items()
                 ):
                     raise ValueError("Verify all published tracks from this export before handoff.")
                 self._submit(data, state, ledger, action, checkpoint=checkpoint)

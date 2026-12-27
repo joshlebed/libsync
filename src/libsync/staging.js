@@ -329,13 +329,23 @@ function stagingPanel(){
     $('intakeCount').textContent=String(data.items.filter(r=>tabs.Inbox.includes(r.state)).length);
     render();schedule();if(data.warning)message(data.warning,true);
   }
-  async function open(){
+  async function open(receipt){
+    if(win.open)return;
     if($('slDialog').open)$('slDialog').close();
     win.showModal();
     await job(async()=>{
       message('Loading staging…');
       sp=await request('/spotify/results').catch(()=>null);
       message();await refresh();
+      if(typeof receipt==='string'){
+        const match=data.items.find(r=>r.id===receipt);
+        const destination=match&&Object.keys(tabs).find(key=>tabs[key].includes(match.state));
+        currentId=destination?receipt:null;
+        if(destination)tab=destination;
+        $('stSearch').value='';picks.clear();render();
+        if(!destination)message('That arrival is unavailable. Choose another track.',true);
+        else rows.querySelector('.current')?.scrollIntoView({block:'nearest'});
+      }
     });
   }
   async function upload(files){
@@ -383,7 +393,11 @@ function stagingPanel(){
   function close(){job(async()=>{await save();review=null;clearTimeout(timer);win.close();});}
   $('stClose').onclick=close;win.oncancel=e=>{e.preventDefault();close();};
   for(const id of ['intakeMobile','intakeOpen','intakeDownloads']){$(id).hidden=false;$(id).onclick=open;}
-  window.addEventListener('staging-open',e=>{currentId=e.detail;tab='Inbox';$('stSearch').value='';picks.clear();open();});
-  if(location.hash==='#staging')open();
-  window.addEventListener('hashchange',()=>{if(location.hash==='#staging'&&!win.open)open();});
+  window.addEventListener('staging-open',e=>open(e.detail));
+  function route(){
+    const match=/^#staging(?:\/([a-f0-9]{64}))?$/.exec(location.hash);
+    if(match&&!win.open)open(match[1]);
+  }
+  route();
+  window.addEventListener('hashchange',route);
 }

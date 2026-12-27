@@ -204,7 +204,7 @@ def digest(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def _items(state, music, ids):
+def _items(state, music, ids, *, checking=False):
     if not ids or len(set(ids)) != len(ids):
         raise ValueError("Choose a nonempty selection of distinct tracks")
     for uid in ids:
@@ -220,6 +220,9 @@ def _items(state, music, ids):
             or not path.is_file()
             or digest(path) != item["sha256"]
         ):
+            if checking:
+                yield uid, item, None
+                continue
             raise ValueError(f"Missing or changed audio. Sync {path.name} before exporting.")
         yield uid, item, path
 
@@ -229,9 +232,16 @@ def _location(path):
 
 
 def inspect(state, music, ids, raw):
-    export = parse_export(raw)
+    return inspect_export(state, music, ids, parse_export(raw))
+
+
+def inspect_export(state, music, ids, export):
+    """Report a broken file in place so the other tracks can still be checked."""
     rows = {}
-    for uid, _track, path in _items(state, music, ids):
+    for uid, _track, path in _items(state, music, ids, checking=True):
+        if path is None:
+            rows[uid] = {"state": "missing or changed MP3 · check Sync desk"}
+            continue
         matches = export["paths"].get(normalized(str(path)), [])
         if len(matches) != 1:
             rows[uid] = {"state": "missing" if not matches else "ambiguous"}

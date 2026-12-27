@@ -65,6 +65,9 @@ def test_idempotent_batch_and_native_work(tmp_path):
     state["tracks"][ids[0]]["tags"]["filing"] = json.dumps([["sets", "night"]])
     assert build(native)["manual_removal_review"] == [{"track": ids[0], "playlist": INBOX}]
     (music / state["tracks"][ids[0]]["name"]).write_bytes(b"changed")
+    review = inspect(state, music, ids, native)["tracks"]
+    assert "changed MP3" in review[ids[0]]["state"]
+    assert review[ids[1]]["state"] == "present"
     with pytest.raises(ValueError, match="changed audio"):
         build()
 

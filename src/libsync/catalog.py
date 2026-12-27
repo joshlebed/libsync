@@ -368,7 +368,17 @@ class Browser(Catalog):
         path = self.path.removeprefix("/soulseek/")
         if self.command == "GET":
             if path == "status":
-                return self._json(worker.status())
+                result = worker.status()
+                completed = [
+                    row
+                    for row in result["downloads"]
+                    if row["finished"] and row["state"] == "Completed, Succeeded"
+                ]
+                if completed:
+                    receipts = self.server.staging.transfer_receipts()
+                    for row in completed:
+                        row["receipt"] = receipts.get(row["id"])
+                return self._json(result)
             if path.startswith("results/"):
                 return self._json(worker.results(path.removeprefix("results/")))
             raise Problem(404, "Unknown endpoint")
@@ -440,7 +450,12 @@ class Browser(Catalog):
             client.disconnect()
             self._json({})
         elif path == "/spotify/sync":
-            self._json(client.start(body.get("selected"), body.get("pilot")), 202)
+            self._json(
+                client.start(
+                    body.get("selected"), body.get("pilot"), expected=body.get("expected")
+                ),
+                202,
+            )
         else:
             raise Problem(404, "Unknown endpoint")
 

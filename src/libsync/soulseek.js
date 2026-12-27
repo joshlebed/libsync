@@ -7,6 +7,7 @@ function soulseekPanel() {
   const size=n=>(n/1048576).toFixed(1)+' MB';
   const duration=n=>n?Math.floor(n/60)+':'+String(n%60).padStart(2,'0'):'—';
   const count=n=>n.toLocaleString('en-US');
+  const receiptLabels={waiting:'Preparing preview',review:'Ready for review',admitted:'Approved',error:'Needs attention',dismissed:'Set aside',archived:'Archived'};
   const note=text=>{ $('slNotice').textContent=text; $('slNotice').hidden=!text; };
   function detail(top, bottom, cls=''){
     const box=node('div',cls);
@@ -67,11 +68,23 @@ function soulseekPanel() {
       const place=file.queue==null?'':(file.confirmed?'Position #':'Last #')+count(file.queue);
       state=detail(place||'Queued',file.checking?'Checking position…':place?'Remote queue':'Position unknown','slWaiting');
     }
+    if(file.finished&&file.state==='Completed, Succeeded'){
+      const target=file.receipt;
+      state=detail('Downloaded',target?receiptLabels[target.state]||'In Staging':'Awaiting intake');
+    }
     row.append(title,detail(pct+'%',size(file.size)),state);
     if(!file.finished){
       const stop=node('button','','Cancel');
       stop.onclick=()=>act(stop,'cancel',{id:file.id});
       row.append(stop);
+    }else if(file.receipt){
+      const review=node('button','','Staging ›');
+      review.setAttribute('aria-label','Open '+file.name+' in Staging');
+      review.onclick=()=>{
+        dialog.close();
+        window.dispatchEvent(new CustomEvent('staging-open',{detail:file.receipt.id}));
+      };
+      row.append(review);
     }
     return row;
   }
@@ -126,7 +139,10 @@ function soulseekPanel() {
       }
       if(turn===epoch&&(queue||loading))timer=setTimeout(()=>update(turn),queue?3500:1900);
     }catch(error){
-      if(turn===epoch){loading=false;render();note(error.message);}
+      if(turn===epoch){
+        loading=false;render();note(error.message);
+        if(queue)timer=setTimeout(()=>{note('');update(turn);},8000);
+      }
     }
   }
   async function search(previous='',retry=true){
@@ -165,7 +181,10 @@ function soulseekPanel() {
       await api(path,body);
       if(turn===epoch)change(true);
     }catch(error){
-      if(turn===epoch){note(error.message);button.disabled=false;}
+      if(turn===epoch){
+        note(error.message);button.disabled=false;
+        if(queue||loading)timer=setTimeout(()=>update(turn),3500);
+      }
     }
   }
   function open(text=''){

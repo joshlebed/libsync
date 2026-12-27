@@ -385,7 +385,7 @@ def main():
             cache=client.root / "blobs",
             web_origin=origin,
         ) as server,
-        desk.serve(client, 8789) as sync,
+        desk.serve(client, 8789, web_origin=origin) as sync,
     ):
         if args.offline:
             try:

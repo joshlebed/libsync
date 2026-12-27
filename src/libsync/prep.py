@@ -12,6 +12,23 @@ def fingerprint(cues, tempo):
     return hashlib.sha256(json.dumps([cues, tempo], sort_keys=True).encode()).hexdigest()
 
 
+def track_digest(track):
+    """Bind a receipt to this catalog entry, independent of edits to other tracks."""
+    return hashlib.sha256(json.dumps(track, sort_keys=True).encode()).hexdigest()
+
+
+def receipt_current(receipt, track, revision):
+    if "trackDigest" not in receipt:  # Before per-track receipts, require the original revision.
+        return receipt["revision"] == revision
+    return receipt["trackDigest"] == track_digest(track)
+
+
+def same_observation(left, right):
+    return all(
+        left[key] == right[key] for key in ("id", "sha256", "preparation", "fields", "playlists")
+    )
+
+
 def _validate(row, track):
     tags = track["tags"]
     if not tags.get("receipt") or row["sha256"] != track["sha256"]:
@@ -83,7 +100,11 @@ class Prep:
                     raise ValueError
                 for uid, entry in status["published"].items():
                     _validate(entry, state["tracks"][uid])
-                    if entry["device"] != device or entry["xml"] != body["checkpoint"]:
+                    if (
+                        entry["device"] != device
+                        or entry["xml"] != body["checkpoint"]
+                        or entry["revision"] != state["revision"]
+                    ):
                         raise ValueError("Verify a single fresh native export for handoff")
                 status.update(active="", offered=device)
             elif action == "check" and active == device and not pending:
@@ -91,7 +112,10 @@ class Prep:
                 track = state["tracks"][uid]
                 receipt = status["devices"][device][uid]
                 _validate(receipt, track)
-                if receipt["revision"] != state["revision"] or track["tags"]["prep"] != "filed":
+                if (
+                    not receipt_current(receipt, track, state["revision"])
+                    or track["tags"]["prep"] != "filed"
+                ):
                     raise ValueError("File the track and verify the current native export first")
                 checks = body["checks"]
                 required = {"metadata", "spotify", "grid", "marks", "listen", "players"}
@@ -129,13 +153,16 @@ class Prep:
                     if (
                         uid in old
                         and old[uid].get("signoff")
-                        and old[uid]["revision"] == state["revision"]
-                        and old[uid]["preparation"] == row["preparation"]
-                        and old[uid]["fields"] == row["fields"]
-                        and old[uid]["playlists"] == row["playlists"]
+                        and receipt_current(old[uid], state["tracks"][uid], state["revision"])
+                        and same_observation(old[uid], row)
                     ):
                         row["signoff"] = old[uid]["signoff"]
-                    row.update(at=now, device=device, revision=state["revision"])
+                    row.update(
+                        at=now,
+                        device=device,
+                        revision=state["revision"],
+                        trackDigest=track_digest(state["tracks"][uid]),
+                    )
                 status["devices"][device] = {**old, **rows}
                 status["published"].update(rows)
                 status.update(active=device, offered="")

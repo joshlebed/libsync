@@ -53,19 +53,24 @@ Approval is limited to 100 tracks per batch.
    **Prepare on this Mac** if no Mac owns prep. Back up your native
    library with its analysis before changing it.
 2. Export a fresh collection XML in Rekordbox. Choose it on the local
-   page. The full XML stays private on this Mac. Check the reported
+   page. The full XML stays private on this Mac. The next step appears
+   under the active Mac. Check the reported
    additions, missing entries, changed fields and playlist changes.
 3. Select approved tracks and **Preview import**. Review every local
    download and tag sync, including any other approved arrivals. If an
    unrelated change needs a decision, resolve it in the normal Sync desk
    first. **Sync & prepare import** verifies the MP3s and saves a batch
-   directory under the workspace's `rekordbox` directory.
+   directory under the workspace's `rekordbox` directory. You can clear
+   your selection or select just unverified tracks. **Sync only** means a
+   local file or catalog update outside the selected Rekordbox batch.
 4. **Show in Finder** and use one import route. Point Rekordbox's XML
    browser to `libsync.xml` for playlist hierarchy and handed-off marks.
    Alternatively import each numbered M3U8 as a temporary playlist and
    add its tracks to the destination shown in the manifest. Verify existing
    memberships. Extra native memberships are flagged for manual review.
-   Never apply the batch twice against an old export.
+   While the helper runs, **Show in Finder** reopens the last batch
+   after a page refresh. A batch with additions requires another XML
+   inspection before the next preview. Never import the batch twice.
 5. Export a new collection XML **from Rekordbox**. Inspect it and
    **Publish verified matches**. Review any conflicts independently.
    Libsync checks the local MP3 bytes, location, unique native ID, title,
@@ -81,7 +86,9 @@ and inspect the collection again before retrying.
 
 ## Filing and handoff
 
-Use **Staging → Rekordbox prep** on the hub to review the last native
+Follow **File in Staging** on a verified track in the Mac helper to open
+that arrival directly. You can also use **Staging → Rekordbox prep**
+on the hub to review the last native
 receipt, add destinations, accept extra native memberships individually,
 or remove staging membership when you finish. Review and approve filing
 before refreshing. Filing edits stay in the page until approved. They
@@ -103,8 +110,14 @@ analysis locks and waveforms still require Rekordbox's native tools.
 
 After filing and verifying the current revision, review readiness per
 track on the active Mac. Check metadata, versions, beat alignment, cues,
-loops, offline playback and player compatibility. The sign-off is revision
-specific. Review D–H hot cues for players that expose only A–C. A signed-off
+loops, offline playback and player compatibility. Each sign-off follows
+the track on that Mac. Adding other music leaves it intact. Changes to
+the track, its metadata, filing, native identity, cues or grid require
+renewed verification. Inspecting a conflicting export immediately hides
+readiness in the local helper. The hub continues to show the last
+published evidence until you publish again. Handoff and cleanup require
+a current catalog revision and a matching export.
+Review D–H hot cues for players that expose only A–C. A signed-off
 track still needs a real USB export and a test on each target player.
 
 ## Lossless cleanup and recovery

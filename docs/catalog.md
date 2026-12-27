@@ -51,7 +51,11 @@ hub results. The local launcher can be closed.
    saves the selection and drops excluded results. A test reads the
    account index and just one selected playlist. A full sync checks the
    index and fetches missing, changed or expired lists. You can close
-   the tab. **Reload results** only reads the shared cache.
+   the tab. **Reload results** only reads the shared cache. When you
+   search playlists, folder checkboxes and **Select visible** or **Clear
+   visible** affect the displayed matches. Both Test and Sync save the
+   selection. Review the warning before removing cached results. If the
+   other Mac changed the selection, reload and review your changes.
 
 **To find** groups outstanding tracks by URI, retaining every playlist.
 **Needs review** includes title similarities and uncertain mappings. Check
@@ -61,6 +65,9 @@ Enter to open a track on Spotify. This view neither imports audio nor
 edits mappings, files, playlists or Rekordbox. Laptop sync never pulls
 from Spotify. Offline playback still uses the local helper.
 
+Use **Review incomplete playlists** to see which saved lists still need
+attention, then **Show all playlists** to return. Closing Staging returns
+you to your Spotify results, including your search and playlist filter.
 Check coverage before relying on the list. Spotify can return fewer
 playlists than the account total. Coverage counts the selected IDs the
 hub could verify. Each playlist still needs every track position and
@@ -121,7 +128,10 @@ downloads. **Last #** marks a saved position awaiting confirmation or a
 missed reply. The peer can start a transfer without providing a position.
 
 Closing the window leaves the transfer running. Successful downloads appear
-in [Staging](staging.md) for review. Downloading by itself leaves your
+in [Staging](staging.md) for review. **Awaiting intake** means the hub
+has yet to associate the transfer with an arrival. Once it does, use
+**Staging ›** on that row to open the exact file, including when two
+transfers produced the same bytes. Downloading by itself leaves your
 catalog, Spotify and native library unchanged. Keep the dedicated account
 signed out of desktop clients while the server is running.
 

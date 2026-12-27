@@ -228,6 +228,18 @@ def test_cache_refresh_and_matching(tmp_path, fake, monkeypatch):
     assert sp.status()["rows"] == []
 
 
+def test_stale_mac_cannot_clear_shared_playlists(tmp_path, fake):
+    sp = Spotify(library(tmp_path), HOST, "app")
+    login(sp)
+    sp.start([A], expected=[A, B])
+    current = finish(sp)
+    assert current["lists"][0]["fetched"]
+    with pytest.raises(Problem, match="selection changed") as error:
+        sp.start([B], expected=[A, B])
+    assert error.value.status == 409
+    assert sp.status()["lists"] == current["lists"]
+
+
 def test_quota_restart_and_disconnect(tmp_path, fake, monkeypatch):
     hub = library(tmp_path)
     sp = Spotify(hub, HOST, "app")
@@ -325,10 +337,12 @@ def test_spotify_browser(tmp_path, fake):
     from test_soulseek_web import Fixture
     from test_sync_browser import cluster
 
+    from libsync.staging import Staging
+
     worker = Fixture()
     with (
         cluster() as dsn,
-        gateway(library(tmp_path, dsn), worker) as (url, sp),
+        gateway(hub := library(tmp_path, dsn), worker) as (url, sp),
         sync_playwright() as pw,
     ):
         browser = pw.chromium.launch(channel=os.getenv("LIBSYNC_BROWSER_CHANNEL"))
@@ -371,9 +385,31 @@ def test_spotify_browser(tmp_path, fake):
         page.locator(".spList button").first.click()
         expect(page.locator("#spHeading")).to_have_text("1 of 2 selected playlists cached")
         assert not any(B in url for url in fake)
+        page.get_by_text("Review incomplete playlists · 1").click()
+        expect(page.locator(".spList")).to_have_count(1)
+        expect(page.locator(".spList")).to_contain_text("Night")
+        page.get_by_text("Show all playlists", exact=True).click()
+        expect(page.locator(".spList")).to_have_count(2)
         page.locator("#spAction").click()
         expect(page.locator("#spHeading")).to_have_text("2 of 2 selected playlists cached")
+        page.locator('[data-view="lists"]').click()
+        page.locator("#spSearch").fill("Night")
+        page.locator("#spNone").click()
+        expect(page.locator("#spHeading")).to_have_text("1 of 1 selected playlists cached")
+        messages = []
+
+        def cancel(dialog):
+            messages.append(dialog.message)
+            dialog.dismiss()
+
+        page.once("dialog", cancel)
+        page.locator("#spAction").click()
+        assert len(messages) == 1 and "Night" in messages[0] and "Morning" not in messages[0]
+        assert all(p["selected"] for p in sp.status()["lists"])
+        page.locator("#spAll").click()
         page.locator('[data-view="find"]').click()
+        page.locator("#spSearch").fill("Want")
+        page.locator("#spFilter").select_option(B)
         expect(page.locator(".spSong")).to_have_count(1)
         expect(page.locator(".spSong")).to_contain_text("Night")
         before = len(fake)
@@ -408,7 +444,28 @@ def test_spotify_browser(tmp_path, fake):
         expect(names.first).to_have_text("Fast.mp3")
         page.locator(".slRow").first.locator("button").click()
         expect(page.locator("#slList progress")).to_have_attribute("value", "50")
-        page.keyboard.press("Escape")
+        expect(page.locator("#slList")).not_to_contain_text("Staging")
+        completed = dict(
+            worker.queue[0],
+            state="Completed, Succeeded",
+            bytesTransferred=8400000,
+            endedAt="2026-01-01T10:32:00Z",
+        )
+        worker.queue[0] = completed
+        page.locator("#slRefresh").click()
+        expect(page.locator("#slList")).to_contain_text("Awaiting intake")
+        inbox = Staging(hub)
+        inbox.receive("The right file.mp3", io.BytesIO(b"sample"), 6, transfer=completed["id"])
+        inbox.receive("Fast.mp3", io.BytesIO(b"other"), 5)
+        page.locator("#slRefresh").click()
+        page.get_by_role("button", name="Open Fast.mp3 in Staging").click()
+        expect(page.locator("#stInspect")).to_contain_text("The right file.mp3")
+        expect(page.locator("#slDialog")).to_be_hidden()
+        page.locator("#stClose").click()
+        worker.queue[0] = dict(completed, id=str(uuid4()), endedAt=None)
+        expect(page.locator("#spSearch")).to_have_value("Want")
+        expect(page.locator("#spFilter")).to_have_value(B)
+        expect(page.locator("#spAction")).to_be_enabled()
         worker.queue[0].update(state="Queued, Remotely", bytesTransferred=0)
         expect(page.locator("#spDialog")).to_be_visible()
         phone = visit(375)

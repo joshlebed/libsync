@@ -108,7 +108,10 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body, dict):
                 raise ValueError("Expected a JSON object")
             if self.path == "/api/rekordbox":
-                return self.respond(200, self.server.native.action(body))
+                result = self.server.native.action(body)
+                if body.get("action") == "status" and self.server.web_origin:
+                    result["staging"] = self.server.web_origin + "/#staging"
+                return self.respond(200, result)
             if self.path == "/api/library":
                 return self.respond(200, self.server.media.browse())
             if self.path == "/api/preview":
@@ -138,10 +141,11 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-def serve(client, port=0):
+def serve(client, port=0, *, web_origin=None):
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.client = client
     server.native = Native(client)
+    server.web_origin = web_origin
     server.media = Media(client)
     return server
 

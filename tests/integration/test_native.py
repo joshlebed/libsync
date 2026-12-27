@@ -89,6 +89,8 @@ def test_deliberate_handoff(tmp_path):
         move(first, "offer", nativeChecked=True)
         with pytest.raises(ValueError):
             move(first, "claim")
+        initial = second.observe(EMPTY)["tracks"][uid]
+        assert initial["issues"] == ["sync first"] and not initial["changed"]
         target = package_for(second, uid)
         assert str(second.client.music) in target.find("COLLECTION/TRACK").get("Location")
         assert len(target.findall(".//TEMPO")) == 2
@@ -96,7 +98,8 @@ def test_deliberate_handoff(tmp_path):
         second_xml = ET.tostring(target)
         target.find(".//TEMPO").set("Bpm", "129.2")
         conflict = second.observe(ET.tostring(target))
-        assert conflict["valid"] == []
+        assert conflict["valid"] == [] and conflict["outstanding"] == [uid]
+        assert conflict["tracks"][uid]["issues"] == ["cue or grid conflict"]
         with pytest.raises(ValueError):
             move(second, "accept", token=conflict["token"], nativeChecked=True)
         correct = second.observe(second_xml)
@@ -211,6 +214,8 @@ def test_cleanup_requires_evidence_and_unchanged_source(tmp_path, mode):
 )
 def test_assisted_browser_roundtrip(tmp_path):
     from playwright.sync_api import expect, sync_playwright
+    from test_hosted import HOST, IDENTITY, ORIGIN, OWNER
+    from test_hosted import running as hosted
     from test_sync_browser import cluster
 
     with cluster() as dsn:
@@ -219,7 +224,11 @@ def test_assisted_browser_roundtrip(tmp_path):
         with running(catalog.serve(hub, "private")) as port:
             initialize(tmp_path / "client", "one", port)
             n = Client(tmp_path / "client", "private")
-            with running(desk.serve(n)) as ui, sync_playwright() as pw:
+            with (
+                running(desk.serve(n, web_origin=ORIGIN)) as ui,
+                hosted(catalog.browser_server(hub, HOST, OWNER)) as url,
+                sync_playwright() as pw,
+            ):
                 browser = pw.chromium.launch(channel=os.getenv("LIBSYNC_BROWSER_CHANNEL"))
                 page = browser.new_page(viewport={"width": 1150, "height": 780})
                 page.set_default_timeout(6500)
@@ -234,16 +243,46 @@ def test_assisted_browser_roundtrip(tmp_path):
                         {"name": "native.xml", "mimeType": "application/xml", "buffer": raw}
                     )
 
+                page.locator("#clear").click()
                 inspect(EMPTY)
+                expect(page.locator("#report")).to_contain_text("1 to sync")
+                expect(page.locator("#count")).to_contain_text("0 of 1")
+                expect(page.locator("#preview")).to_be_disabled()
+                page.locator("#needed").click()
                 page.locator("#preview").click()
                 page.get_by_text("Sync & prepare import", exact=True).click()
                 expect(page.locator("#plan")).to_contain_text("Assisted import")
+                expect(page.locator("#preview")).to_be_disabled()
+                expect(page.locator("#next")).to_contain_text("Finish importing")
+                page.locator("#refresh").click()
+                expect(page.locator("#lastBatch")).to_contain_text("Show in Finder")
                 folder = next((n.root / "rekordbox").glob("review-*"))
                 doc = ET.fromstring((folder / "libsync.xml").read_bytes())
                 doc.find("PRODUCT").set("Name", "rekordbox")
                 inspect(ET.tostring(doc))
                 page.get_by_text("Publish verified matches", exact=True).click()
                 expect(page.locator("#tracks")).to_contain_text("Verified")
+                receipt = hub.state()["tracks"][uid]["tags"]["receipt"]
+                link = page.get_by_text("File in Staging ↗", exact=True)
+                expect(link).to_have_attribute("href", f"{ORIGIN}/#staging/{receipt}")
+
+                def hosted_page(route):
+                    req = route.request
+                    assert req.method == "GET"
+                    res = requests.get(url + req.url[len(ORIGIN) :], headers=IDENTITY, timeout=5)
+                    route.fulfill(
+                        status=res.status_code,
+                        body=res.content,
+                        content_type=res.headers["Content-Type"],
+                    )
+
+                page.context.route(ORIGIN + "/**", hosted_page)
+                with page.context.expect_page(timeout=5000) as opened:
+                    link.click()
+                review = opened.value
+                expect(review.locator("#stInspect")).to_contain_text("Artist - Title.wav")
+                expect(review.locator("#stInspect")).to_contain_text("import / new batch")
+                review.close()
                 assert not Prep(hub).status()["published"][uid].get("signoff")
                 filing = stage.filing(1, [dict(uid=uid, playlists=[["Night"]])])
                 stage.file_batch(filing["token"])
@@ -265,5 +304,93 @@ def test_assisted_browser_roundtrip(tmp_path):
                     check.check()
                 page.get_by_text("Sign off for this revision", exact=True).click()
                 expect(page.locator("#revision")).to_contain_text("1 ready here")
+                ET.SubElement(doc.find("COLLECTION/TRACK"), "TEMPO", Inizio="0", Bpm="120.1")
+                inspect(ET.tostring(doc))
+                expect(page.locator("#revision")).to_contain_text("0 ready here")
+                expect(page.locator("#tracks")).to_contain_text("Cue or grid edits detected")
+                expect(page.get_by_text("Review readiness", exact=True)).to_have_count(0)
+                assert Prep(hub).status()["published"][uid]["signoff"]
+                page.set_viewport_size({"width": 375, "height": 800})
+                assert page.evaluate("document.body.scrollWidth<=window.innerWidth")
                 assert not errors
                 browser.close()
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg unavailable")
+def test_signoff_follows_one_track_and_the_latest_native_export(tmp_path):
+    hub = Hub(tmp_path / "hub")
+    stage, uid = library(hub, tmp_path)
+    stage.file_batch(stage.filing(1, [dict(uid=uid, playlists=[["Night"]])])["token"])
+    checks = dict.fromkeys(("metadata", "spotify", "grid", "marks", "listen", "players"), True)
+    with running(catalog.serve(hub, "private")) as port:
+        initialize(tmp_path / "client", "one", port)
+        n = Native(Client(tmp_path / "client", "private"))
+        move(n, "claim")
+        doc = package_for(n, uid)
+        track = doc.find("COLLECTION/TRACK")
+        segment = ET.SubElement(track, "TEMPO", Inizio="0", Bpm="124.0")
+        raw = ET.tostring(doc)
+        move(n, "verify", token=n.observe(raw)["token"])
+        move(n, "check", uid=uid, checks=checks)
+        receipt = Prep(hub).status()["published"][uid]
+        assert receipt["signoff"]
+        assert n.status()["entries"][0]["ready"]
+
+        # A new arrival should never force rechecking a previously reviewed set.
+        wav = tmp_path / "Another - Record.wav"
+        tone(wav, 800)
+        with wav.open("rb") as f:
+            key = stage.receive(wav.name, f, wav.stat().st_size)["id"]
+        assert stage.process_one()
+        row = stage.row(key)
+        plan = stage.preview([{"id": key, "version": row["version"]}])
+        added = stage.commit(plan["token"])["ids"][0]
+        assert not n.status()["synced"]
+        assert next(x for x in n.status()["entries"] if x["uid"] == uid)["ready"]
+        assert next(x for x in stage.status()["items"] if x.get("uid") == uid)["devices"][0][
+            "ready"
+        ]
+        with pytest.raises(ValueError):
+            move(n, "offer", nativeChecked=True)
+        preview = move(n, "plan", ids=[added])
+        move(n, "prepare", token=preview["token"])
+        assert n.status()["package"] and not n.status()["baseline"]
+        with pytest.raises(ValueError, match="fresh"):
+            move(n, "plan", ids=[added])
+        move(n, "verify", token=n.observe(raw)["token"])
+        assert Prep(hub).status()["published"][uid]["signoff"] == receipt["signoff"]
+
+        def record():
+            return next(x for x in n.status()["entries"] if x["uid"] == uid)
+
+        assert record()["ready"]
+        assert n.observe(EMPTY)["tracks"][uid]["issues"] == ["missing"]
+        assert not record()["ready"] and not record()["canCheck"]
+        with pytest.raises(ValueError, match="latest"):
+            move(n, "check", uid=uid, checks=checks)
+        segment.set("Bpm", "124.2")
+        changed = n.observe(ET.tostring(doc))
+        assert changed["tracks"][uid]["changed"] and not record()["ready"]
+        move(n, "verify", token=changed["token"])
+        assert record()["canCheck"] and not record()["ready"]
+        move(n, "check", uid=uid, checks=checks)
+        assert record()["ready"]
+        stage.file_batch(
+            stage.filing(3, [dict(uid=uid, playlists=[["Night"]], labels="peak")])["token"]
+        )
+        assert not record()["ready"]
+        assert not next(x for x in stage.status()["items"] if x.get("uid") == uid)["devices"][0][
+            "ready"
+        ]
+        with pytest.raises(ValueError, match="current native export"):
+            Prep(hub).apply(
+                dict(
+                    action="check",
+                    hub=hub.id,
+                    device="one",
+                    generation=n.status()["generation"],
+                    revision=4,
+                    uid=uid,
+                    checks=checks,
+                )
+            )

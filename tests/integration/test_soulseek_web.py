@@ -238,3 +238,38 @@ def test_no_worker_or_peer_injection(tmp_path):
     assert not any(row["user"] == "../else" for row in offers(worker.data))
     with pytest.raises(Problem):
         worker.search(" ")
+
+
+def test_download_receipt_survives_deduplicated_transfer(tmp_path):
+    from libsync.staging import Staging
+
+    worker = Fixture()
+    hub = Hub(tmp_path / "hub")
+    stage = Staging(hub)
+    folder = tmp_path / "inbox"
+    folder.mkdir()
+    for i in (1, 2):
+        path = folder / f"fixture{i}.mp3"
+        path.write_bytes(b"fixture")
+        worker.queue.append(
+            dict(
+                filename=path.name,
+                id=str(uuid4()),
+                state="Completed, Succeeded",
+                bytesTransferred=7,
+                size=7,
+                requestedAt="2026-01-01T10:31:00Z",
+                endedAt="2026-01-01T10:32:00Z",
+            )
+        )
+    assert stage.discover(worker, folder) == 2
+    assert stage.discover(worker, folder) == 0
+    (row,) = stage.status()["items"]
+    worker.queue.append(dict(worker.queue[0], id=str(uuid4())))
+    with gateway(hub, worker) as url:
+        downloads = requests.get(url + "/soulseek/status", headers=HEADERS).json()["downloads"]
+        assert [item["receipt"] for item in downloads] == [
+            {"id": row["id"], "state": "waiting"},
+            {"id": row["id"], "state": "waiting"},
+            None,
+        ]

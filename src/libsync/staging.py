@@ -19,7 +19,7 @@ from uuid import uuid4
 from libsync import intake_audio as audio
 from libsync.exchange import INBOX, digest, library_index, normalized, playlist_key
 from libsync.hub import CHUNK, DIGEST, Problem, _sync_dir
-from libsync.prep import Prep
+from libsync.prep import Prep, receipt_current
 
 LOG = logging.getLogger(__name__)
 MAX_BATCH = 100
@@ -295,14 +295,21 @@ class Staging:
             except (zipfile.BadZipFile, NotImplementedError, RuntimeError, EOFError) as exc:
                 raise ValueError("Invalid ZIP. Retry individual files.") from exc
 
+    def transfer_receipts(self):
+        """Map worker transfer IDs to the exact intake record, including byte duplicates."""
+        return {
+            transfer: {"id": row["id"], "state": row["state"]}
+            for row in self._rows().values()
+            for transfer in (row.get("transfer"), *row.get("aliases", []))
+            if transfer
+        }
+
     def discover(self, worker, folder):
         """Use only final names from successful transfers in the flat, read-only inbox."""
         if folder.is_symlink() or not folder.is_dir():
             raise ValueError("Inbox not mounted")
         self.inbox = folder
-        known = {
-            key for r in self._rows().values() for key in [r.get("transfer"), *r.get("aliases", [])]
-        }
+        known = self.transfer_receipts()
         total = 0
         for file in worker.transfers():
             if (
@@ -396,7 +403,9 @@ class Staging:
             with self.lock:
                 current = self.row(key)
                 if current["state"] == "waiting":
-                    self._save({**current, **row, "version": current["version"]})
+                    # Discovery may have registered duplicate transfers during conversion.
+                    row.update(aliases=current.get("aliases", []), version=current["version"])
+                    self._save({**current, **row})
             return True
 
     def run(self, stop, worker=None, folder=None):
@@ -499,7 +508,7 @@ class Staging:
                         if not receipt:
                             continue
                         current = bool(
-                            receipt["revision"] == catalog["revision"]
+                            receipt_current(receipt, catalog["tracks"][uid], catalog["revision"])
                             and receipt["sha256"] == catalog["tracks"][uid]["sha256"]
                             and receipt["preparation"] == published.get("preparation")
                         )

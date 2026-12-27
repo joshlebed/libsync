@@ -7,6 +7,13 @@ function spotifyPanel() {
   const fullName=p=>p.parts.join(' / ');
   const date=t=>new Date(t*1000).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
   const linked=id=>selectedIds.has(id);
+  let onlyIssues=false;
+  const hasChanges=()=>data?.lists.some(p=>linked(p.id)!==p.selected);
+  const inView=p=>matches(fullName(p))&&(!onlyIssues||incomplete(p)&&p.selected);
+  function changeView(view,issues=false){
+    tab=view;onlyIssues=issues;find.value='';render();list.scrollTop=0;
+    tabs.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest'});
+  }
   const matches=text=>text.toLowerCase().includes(find.value.trim().toLowerCase());
   const sources=row=>Object.keys(row.sources).filter(linked);
   const incomplete=p=>p.error||!p.fetched||p.expires*1000<=Date.now();
@@ -51,8 +58,17 @@ function spotifyPanel() {
     $('spDetail').textContent=detail;
     warning([!data.configured?'Spotify needs a client ID on the hub.':'',data.notice,
       j.message,retry?'Retry after '+date(data.retry)+'.':'',
-      connected&&!j.running&&j.id&&fresh<included.length?'Incomplete coverage. Check Playlists for stale or missing data.':''
+      hasChanges()?'Selection pending. Sync saves these changes for both Macs.':''
     ].filter(Boolean).join(' '));
+    if(connected&&!j.running){
+      const missing=data.lists.filter(p=>p.selected&&incomplete(p));
+      if(onlyIssues||missing.length&&j.id){
+        const button=node('button','',onlyIssues?'Show all playlists':'Review incomplete playlists · '+missing.length);
+        button.onclick=()=>changeView('lists',!onlyIssues);
+        $('spAlert').hidden=false;
+        $('spAlert').append(button);
+      }
+    }
     if(retry&&!j.running)timer=setTimeout(()=>{if(dialog.open)render();},Math.min(60000,data.retry*1000-Date.now()+100));
   }
   function checkbox(label, ids){
@@ -72,7 +88,8 @@ function spotifyPanel() {
   }
   function playlists(){
     const folders=new Map();
-    for(const p of data.lists){
+    const visible=data.lists.filter(inView);
+    for(const p of visible){
       const path=p.parts.slice(0,-1);
       for(let n=1;n<=path.length;n++){
         const key=JSON.stringify(path.slice(0,n));
@@ -81,8 +98,7 @@ function spotifyPanel() {
       }
     }
     const shown=new Set();
-    for(const p of data.lists){
-      if(!matches(fullName(p)))continue;
+    for(const p of visible){
       for(let n=1;n<p.parts.length;n++){
         const path=p.parts.slice(0,n), key=JSON.stringify(path);
         if(shown.has(key))continue;
@@ -109,7 +125,7 @@ function spotifyPanel() {
       line.append(label,status,test);
       list.append(line);
     }
-    const issues=data.issues.filter(p=>matches(p.name));
+    const issues=onlyIssues?[]:data.issues.filter(p=>matches(p.name));
     if(issues.length)list.append(node('div','spGroup','Unlinked · '+issues.length));
     for(const p of issues){
       const line=node('div','spIssue');
@@ -132,7 +148,7 @@ function spotifyPanel() {
     link.target='_blank';link.rel='noreferrer';
     if(row.staged){
       const inspect=node('button','slTrack','In staging · Review ›');
-      inspect.onclick=()=>{dialog.close();window.dispatchEvent(new CustomEvent('staging-open',{detail:row.staged}));};
+      inspect.onclick=()=>window.dispatchEvent(new CustomEvent('staging-open',{detail:row.staged}));
       track.append(inspect);
     }else if(soulseek&&row.group==='find'){
       const pick=node('button','slTrack');
@@ -157,7 +173,9 @@ function spotifyPanel() {
     filter.hidden=scope;
     for(const id of ['spAll','spNone']){
       $(id).hidden=!scope;
-      $(id).disabled=busy||data.job.running||!data.name;
+      $(id).disabled=busy||data.job.running||!data.name||!data.lists.some(inView);
+      const filtered=onlyIssues||find.value.trim();
+      $(id).textContent=id==='spAll'?(filtered?'Select visible':'Select all'):(filtered?'Clear visible':'Clear');
     }
     const groups={find:[],review:[],owned:[],lists:data.lists.filter(p=>linked(p.id))};
     for(const row of data.rows){
@@ -174,11 +192,11 @@ function spotifyPanel() {
     if(scope)playlists();
     else for(const row of groups[tab])song(row);
     if(!list.children.length)list.append(node('div','spEmpty',
-      find.value?'No matches.':!data.name?'Connect Spotify to compare your playlists.':
+      find.value?'No matches.':onlyIssues?'All saved playlists are current.':!data.name?'Connect Spotify to compare your playlists.':
       !groups.lists.some(p=>p.fetched)?'Test one playlist or sync your selection to get started.':
       'No tracks in this view for the cached playlists.'));
     $('spNote').textContent=scope?
-      'Selection saves on sync. Test reads one playlist. Unlinked playlists are skipped.':
+      'Sync and Test save your selection for both Macs. Test reads one playlist.':
       'Shared results · Read-only · '+(data.revision?'Library revision '+data.revision+' · ':'')+'↑ ↓ Navigate · / Search';
     if(data.job.running&&!busy)timer=setTimeout(progress,1500);
   }
@@ -193,7 +211,9 @@ function spotifyPanel() {
       timer=setTimeout(progress,1500);
     }catch{if(turn===epoch)warning('Connection lost. Reload results to check progress.');}
   }
-  async function load(reset=false){
+  async function load(reset=false,keepSelection=false){
+    const edits=keepSelection&&hasChanges()?new Map(data.lists.filter(p=>p.selected!==linked(p.id)).map(p=>[p.id,linked(p.id)])):null;
+    const top=list.scrollTop;
     const turn=++epoch;
     clearTimeout(timer);
     busy=true;
@@ -206,14 +226,15 @@ function spotifyPanel() {
       data=fresh;
       dialog.querySelectorAll('.spTools, .spTabs').forEach(el=>el.hidden=false);
       index=new Map(data.lists.map(p=>[p.id,p]));
-      selectedIds=new Set(data.lists.filter(p=>p.selected).map(p=>p.id));
+      selectedIds=new Set(data.lists.filter(p=>edits?.get(p.id)??p.selected).map(p=>p.id));
       const value=filter.value;
       filter.replaceChildren(new Option('All playlists',''));
       for(const p of data.lists)filter.add(new Option(fullName(p),p.id));
       filter.value=linked(value)?value:'';
-      if(reset||!data.name||!data.rows.length)tab=data.rows.length?'find':'lists';
+      if(reset||!data.name||!data.rows.length){tab=data.rows.length?'find':'lists';onlyIssues=false;}
       busy=false;
       render();
+      list.scrollTop=reset?0:top;
     }catch{
       if(turn!==epoch)return;
       busy=false;
@@ -240,7 +261,13 @@ function spotifyPanel() {
     }
   }
   function sync(pilot=null){
-    perform(()=>call('sync',{selected:[...selectedIds],pilot}));
+    const removed=data.lists.filter(p=>p.selected&&p.fetched&&!linked(p.id));
+    if(removed.length){
+      const sample=removed.slice(0,4).map(fullName).join('\n')+(removed.length>4?'\n…':'');
+      if(!confirm('Remove cached results for '+removed.length+' excluded playlists on both Macs? Spotify playlists stay unchanged.\n\n'+sample))return;
+    }
+    const expected=data.lists.filter(p=>p.selected).map(p=>p.id);
+    perform(()=>call('sync',{selected:[...selectedIds],pilot,expected}));
   }
   action.onclick=()=>{
     if(!data.name||data.reauth){
@@ -256,12 +283,15 @@ function spotifyPanel() {
   for(const key of Object.keys(views)){
     const button=node('button','',views[key]);
     button.dataset.view=key;
-    button.onclick=()=>{tab=key;find.value='';render();list.scrollTop=0;};
+    button.onclick=()=>changeView(key);
     tabs.append(button);
   }
-  $('spAll').onclick=()=>{selectedIds=new Set(index.keys());render();};
-  $('spNone').onclick=()=>{selectedIds.clear();filter.value='';render();};
-  $('spReload').onclick=()=>load();
+  $('spAll').onclick=()=>{for(const p of data.lists.filter(inView))selectedIds.add(p.id);render();};
+  $('spNone').onclick=()=>{for(const p of data.lists.filter(inView))selectedIds.delete(p.id);render();};
+  $('intake').addEventListener('close',()=>{
+    if(dialog.open&&data&&!busy)load(false,true);
+  });
+  $('spReload').onclick=()=>load(false,true);
   $('spClose').onclick=()=>dialog.close();
   find.oninput=filter.onchange=()=>{render();list.scrollTop=0;};
   dialog.onkeydown=e=>{
@@ -278,7 +308,7 @@ function spotifyPanel() {
     load(true);
   }
   dialog.onclose=()=>{
-    ++epoch;clearTimeout(timer);
+    ++epoch;clearTimeout(timer);onlyIssues=false;
     data=null;index=null;selectedIds=null;
     list.replaceChildren();filter.replaceChildren();find.value='';
     action.hidden=true;

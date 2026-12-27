@@ -121,6 +121,10 @@ class Client:
             if allow_range_error and response.status_code == 416:
                 return response
             if response.status_code == 409:
+                if path in ("/prep", "/prep/cleanup"):
+                    message = response.json().get("error")
+                    if message:
+                        raise ValueError(message)
                 raise ValueError("Server changed. Scan again.")
             if not 200 <= response.status_code < 300:
                 raise ValueError(f"Server returned {response.status_code}. Review the connection.")

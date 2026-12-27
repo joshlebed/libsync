@@ -210,7 +210,7 @@ class Spotify:
                 )
         return result
 
-    def start(self, selected, pilot=None):
+    def start(self, selected, pilot=None, *, expected=None):
         if (
             not isinstance(selected, list)
             or not selected
@@ -227,6 +227,14 @@ class Spotify:
                 raise Problem(403, "Connect Spotify first.")
             if state.get("retry", 0) > time.time():
                 raise Problem(429, "Wait for Spotify's retry time.")
+            if expected is not None and (
+                not isinstance(expected, list)
+                or not all(isinstance(p, str) for p in expected)
+                or set(expected) != set(state.get("selected", self.links)).intersection(self.links)
+            ):
+                raise Problem(
+                    409, "Playlist selection changed on the hub. Reload results before syncing."
+                )
             state.pop("login", None)
             state.pop("exchange", None)
             state.pop("notice", None)

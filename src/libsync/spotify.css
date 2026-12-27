@@ -19,6 +19,7 @@
 #spDetail { white-space:pre-line }
 #spAction { padding:9px 14px }
 #spAlert { padding:8px 18px; background:#302821; color:#ffd49d }
+#spDialog #spAlert button { margin-left:6px; padding:4px 8px; color:#ffd49d; border-color:#996f4d; background:#382c22 }
 .spTabs { gap:16px; padding-block:0; border-bottom:1px solid var(--line); overflow-x:auto; flex:none }
 .spTabs button { color:var(--dim); border:none; background:none; padding:12px 0; border-radius:0; border-bottom:2px solid transparent }
 .spTabs [aria-pressed=true] { border-color:var(--accent); color:var(--accent) }
