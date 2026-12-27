@@ -561,11 +561,12 @@ def test_browser_batch_review_and_filing(tmp_path):
         page.set_viewport_size({"width": 1200, "height": 800})
         # One arrival needs no checkbox, and still gets a preview first.
         expect(page.locator("#stReview")).to_have_text("Review this track")
-        page.locator("#stReview").click()
+        # WebKit can leave the dialog itself focused when a pointer activates a button.
+        page.locator("#intake").evaluate("d=>{ d.focus(); d.querySelector('#stReview').click() }")
         expect(preview.locator("h2")).to_contain_text("1 track ·")
         # Focus lands on the preview to read it, never on the approve button.
         expect(preview).to_be_focused()
-        page.locator("#stReturn").click()
+        page.locator("#intake").evaluate("d=>{ d.focus(); d.querySelector('#stReturn').click() }")
         expect(page.locator("#stRows .current button")).to_be_focused()
         # A draft that would fail review is named before anything is sent.
         field(page, "Artist").fill("")

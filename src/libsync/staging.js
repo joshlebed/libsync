@@ -49,9 +49,11 @@ function stagingPanel(){
   // so Tab and the shortcuts carry on from the track in hand.
   function refocus(from){
     if(!win.open)return;
-    for(const el of [from,review?panel:rows.querySelector('.current button'),$('st'+tab),$('stClose')]){
-      if(win.contains(document.activeElement))return;
-      if(el?.isConnected&&win.contains(el))el.focus({preventScroll:true});
+    if(review){panel.focus({preventScroll:true});return;}
+    // WebKit may focus the dialog itself when a clicked button disappears.
+    for(const el of [from,rows.querySelector('.current button'),$('st'+tab),$('stClose')]){
+      if(document.activeElement!==win&&win.contains(document.activeElement))return;
+      if(el!==win&&el?.isConnected&&win.contains(el))el.focus({preventScroll:true});
     }
   }
   async function job(fn){
