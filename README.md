@@ -17,8 +17,10 @@ a private web interface, manual review, bulk tags, read-only Spotify playlist
 comparison and explicit laptop sync. The optional [server-side Soulseek
 worker](docs/catalog.md#search-soulseek-from-the-library) lets either laptop
 search and review transfers. [Staging and Rekordbox prep](docs/staging.md)
-bring server downloads and your own files into one review queue. Approve
-tags, covers and playlists together, prepare local imports, then verify a
+bring server downloads and your own files into one review queue.
+[Auto-fill drafts](docs/staging.md#auto-fill-a-batch) proposes file cleanup,
+playlist tags, Spotify matches and missing artwork. Check the suggestions,
+approve the batch, prepare local imports, then verify a
 fresh native export. Start with the lab before attaching an existing collection.
 
 ## Try the two-user sync lab

@@ -1,0 +1,46 @@
+#autoFill[open] { display:flex; flex-direction:column; width:min(864px,96vw); max-width:none; max-height:92dvh; padding:0; overflow:hidden }
+#autoFill :is(.afHead,.afFooter,.afTools,.afTrack,.afRow) { display:flex; gap:10px; align-items:center }
+#autoFill :is(.afHead,.afTools,.afFooter) { padding:13px 18px; border-bottom:1px solid var(--line) }
+#autoFill .afHead p { margin:4px 0 0; color:var(--dim) }
+#autoFill .afHead button { flex:none }
+#autoFill .afTools { background:var(--base) }
+#autoFill .afTools button { flex:none; color:var(--accent) }
+#afItems { overflow:auto; overscroll-behavior:contain; outline:none; padding:0 18px }
+#autoFill article { padding:14px 0 }
+#autoFill article+article { border-top:1px solid var(--line) }
+#autoFill h3 { flex:1; margin:0; font-size:14px; overflow-wrap:anywhere; min-width:0 }
+#autoFill .afTrack { margin-bottom:8px }
+#autoFill label { margin:0; display:flex; align-items:center; gap:10px; cursor:pointer }
+#autoFill input[type=checkbox] { flex:none; width:17px; height:17px; margin:0; accent-color:var(--accent) }
+#autoFill .afRow { border-radius:6px; padding:0 9px }
+#autoFill .afRow:hover { background:var(--raised) }
+#autoFill .afChoice { flex:1; padding:8px 0; min-width:0 }
+#autoFill .afKind { flex:0 0 96px; color:var(--dim) }
+#autoFill .afChoice small { display:block; margin-top:2px }
+#autoFill .afMuted { opacity:.5 }
+#autoFill .afChoice :is(s,strong) { overflow-wrap:anywhere; font-weight:500 }
+#autoFill .afChoice s { color:var(--dim) }
+#autoFill .afChoice:has(:checked:enabled) strong,#autoFill .afComment { color:var(--mint) }
+#autoFill img { width:94px; height:94px; object-fit:contain; margin-left:auto; border-radius:6px }
+#autoFill a { flex:none; color:var(--accent); text-decoration:none; font-size:12px }
+#autoFill :is(.afComment,.afNotes):not(:empty) { padding:6px 10px; overflow-wrap:anywhere }
+#autoFill .afNotes { color:#ffd49d }
+#autoFill .afFooter { flex-wrap:wrap; border-top:1px solid var(--line) }
+#afTotal { margin-left:auto; color:var(--dim) }
+#afStatus { padding:8px 18px; overflow-wrap:anywhere; color:var(--mint) }
+#autoFill .error { color:#ffabab }
+@media(max-width:650px){
+  #autoFill[open] { width:100%; max-height:100dvh; height:100dvh; border:0; border-radius:0 }
+  #autoFill :is(.afHead,.afTools,.afFooter) { padding:10px; gap:7px }
+  #autoFill .afTools { flex-wrap:wrap }
+  #afItems { flex:1; padding:0 10px }
+  #autoFill .afChoice { display:grid; grid-template-columns:20px minmax(0,1fr); gap:3px 7px }
+  #autoFill .afChoice input { grid-row:1 / 3 }
+  #autoFill .afChoice img { grid-column:2; margin:4px 0 }
+  #autoFill .afKind { font-size:11px }
+  #autoFill .afTrack { gap:4px }
+  #autoFill button { padding:7px 6px; font-size:12px }
+  #afTotal { margin-left:0; margin-right:auto }
+  #autoFill .afFooter label { width:100%; margin-bottom:4px }
+  #autoFill .afFooter { padding-bottom:max(10px,env(safe-area-inset-bottom)) }
+}

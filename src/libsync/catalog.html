@@ -110,6 +110,7 @@ textarea { resize:vertical }
 <link rel="stylesheet" href="/spotify.css">
 <link rel="stylesheet" href="/soulseek.css">
 <link rel="stylesheet" href="/staging.css">
+<link rel="stylesheet" href="/autofill.css">
 <header>
   <div class="brand line"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4"/></svg><h1>libsync</h1></div>
   <button id="back" title="Previous view (Alt + Left)" aria-label="Previous view" disabled>‹</button><button id="forward" title="Next view (Alt + Right)" aria-label="Next view" disabled>›</button>
@@ -343,7 +344,7 @@ textarea { resize:vertical }
     <button id="stClose" class="push" aria-label="Close staging">×</button>
   </div>
   <div id="stDrop" class="stBar">
-    <div role="status"><b id="stDropTitle">Drop audio, a folder or a ZIP here</b><div class="sub" id="stHint">Server downloads arrive automatically. Originals stay intact during review.</div></div>
+    <div role="status"><b id="stDropTitle">Drop audio, a folder or a ZIP here</b><div class="sub" id="stHint">Server downloads arrive automatically. Folders include named cover images. Originals stay intact during review.</div></div>
     <input id="stFiles" type="file" multiple hidden>
     <input id="stFolder" type="file" webkitdirectory multiple hidden>
     <button id="stStop" class="push" hidden>Cancel upload</button>
@@ -369,12 +370,31 @@ textarea { resize:vertical }
     <span id="stSelection" class="sub"></span>
     <small id="stHelp">Alt ↑ ↓ Previous or next · ⌘ / Ctrl S Save · ⌘ / Ctrl Enter Review</small>
     <button id="stSave" title="Drafts save as you edit. Save now with ⌘ / Ctrl S">Saved</button>
+    <button id="stFill" title="Preview suggestions for this draft or the checked tracks">Auto-fill</button>
     <button id="stReview" class="primary" title="Preview every change before approving (⌘ / Ctrl Enter)">Review batch</button>
     <button id="stReturn" hidden>Back to drafts</button>
     <button id="stCommit" class="primary push" hidden>Approve batch</button>
   </div>
   <datalist id="stGenres"></datalist>
 </dialog>
+<dialog id="autoFill" aria-labelledby="afTitle">
+  <div class="afHead">
+    <div><h2 id="afTitle">Auto-fill drafts</h2><p id="afSubtitle"></p></div>
+    <button id="afClose" class="push" aria-label="Close auto-fill">×</button>
+  </div>
+  <div class="afTools">
+    <button id="afOnline">Find metadata &amp; covers</button>
+    <small>Optional · Search MusicBrainz with draft artist and title. Get artwork from Cover Art Archive.</small>
+  </div>
+  <div id="afStatus" role="status" hidden></div>
+  <div id="afItems" tabindex="-1"></div>
+  <div class="afFooter">
+    <label><input type="checkbox" id="afMirror"> Copy tags to empty Rekordbox comments</label>
+    <span id="afTotal" aria-live="polite"></span>
+    <button id="afCancel">Cancel</button><button id="afApply" class="primary">Apply to drafts</button>
+  </div>
+</dialog>
+<script src="/autofill.js"></script>
 <script src="/staging.js"></script>
 <script src="/soulseek.js"></script>
 <script src="/spotify.js"></script>

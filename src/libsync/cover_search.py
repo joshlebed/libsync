@@ -43,7 +43,7 @@ def _read(url, limit):
         raise Problem(502, "Provider unavailable. Retry later or choose a local cover.") from exc
 
 
-def releases(artist, title):
+def releases(artist, title, *, wait=False):
     global _next
     if any(not isinstance(v, str) or not v.strip() or len(v) > 250 for v in (artist, title)):
         raise ValueError("Enter an artist and title to search")
@@ -55,12 +55,22 @@ def releases(artist, title):
     with _gate:
         now = time.monotonic()
         if now < _next:
-            raise Problem(429, "Wait a second before searching again.")
-        _next = now + 1.1
+            if not wait or _next - now > 1.2:
+                raise Problem(429, "Wait a second before searching again.")
+            time.sleep(_next - now)
+        _next = time.monotonic() + 1.1
     url = "https://musicbrainz.org/ws/2/recording/?" + urlencode(
         dict(query=query, fmt="json", limit=6)
     )
-    data = json.loads(_read(url, 2 * 1024**2))
+    try:
+        data = json.loads(_read(url, 2 * 1024**2))
+    except (ValueError, Problem) as exc:
+        if wait:
+            with _gate:
+                _next = max(_next, time.monotonic() + 30)
+        raise Problem(
+            502, "MusicBrainz is unavailable. Try later or choose your own image."
+        ) from exc
     options = {}
     for song in data.get("recordings", []):
         for release in song.get("releases", [])[:4]:
@@ -70,6 +80,18 @@ def releases(artist, title):
                 dict(
                     id=uid,
                     album=release.get("title", ""),
+                    albumArtist="".join(
+                        c.get("name", "") + c.get("joinphrase", "")
+                        for c in release.get("artist-credit", [])
+                    ),
+                    label=next(
+                        (
+                            x["label"]["name"]
+                            for x in release.get("label-info", [])
+                            if x.get("label", {}).get("name")
+                        ),
+                        "",
+                    ),
                     year=release.get("date", "")[:4],
                     country=release.get("country", ""),
                     title=song.get("title", ""),

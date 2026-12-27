@@ -225,15 +225,17 @@ class Staging:
             rows = db.execute(query.replace("?", "%s") if self.hub.dsn else query, (self.hub.id,))
             return {k: json.loads(data) for k, data in rows}
 
-    def _save(self, row):
+    def _save(self, row, *, db=None):
+        if db is None:
+            with self.hub._db() as conn:
+                return self._save(row, db=conn)
         row["version"] = row.get("version", 0) + 1
         query = """INSERT INTO libsync_intake (hub,id,payload) VALUES(?,?,?)
                  ON CONFLICT(hub,id) DO UPDATE SET payload=excluded.payload"""
-        with self.hub._db() as db:
-            db.execute(
-                query.replace("?", "%s") if self.hub.dsn else query,
-                (self.hub.id, row["id"], _json(row)),
-            )
+        db.execute(
+            query.replace("?", "%s") if self.hub.dsn else query,
+            (self.hub.id, row["id"], _json(row)),
+        )
 
     def row(self, key, version=None):
         if not isinstance(key, str) or not DIGEST.fullmatch(key):
@@ -303,12 +305,12 @@ class Staging:
         self.wakeup.set()
         return {"id": key, "duplicate": False, "name": name}
 
-    def upload(self, name, stream, size, batch):
+    def upload(self, name, stream, size, batch, *, picture=None):
         name = _name(name)
         if not isinstance(batch, str) or not re.fullmatch(r"[\w-]{1,64}", batch):
             raise ValueError("Invalid batch")
         if not name.lower().endswith(".zip"):
-            return [self.receive(name, stream, size, batch=batch)]
+            return [self.receive(name, stream, size, batch=batch, picture=picture)]
         if not 0 < size <= MAX_ZIP:
             raise ValueError("ZIP too large")
         with tempfile.TemporaryFile(dir=self.root) as temp:
@@ -423,6 +425,7 @@ class Staging:
                     sibling = folder / "sibling.jpg"
                     if not art and sibling.is_file():
                         art = sibling.read_bytes()
+                        meta["siblingArt"] = True
                     if art:
                         (folder / "front.jpg").write_bytes(art)
                         meta["cover"] = hashlib.sha256(art).hexdigest()
@@ -476,6 +479,14 @@ class Staging:
             if row["state"] != "review":
                 raise ValueError("Only drafts can be edited")
             _validate_draft(draft)
+            # A deliberate blank is also a choice. Preserve it through later auto-fill passes.
+            old = row["draft"]
+            manual = set(row.get("manual", []))
+            for before, after in ((old, draft), (old["fields"], draft["fields"])):
+                for key in before.keys() | after.keys():
+                    if key != "fields" and before.get(key, "") != after.get(key, ""):
+                        manual.add(key)
+            row["manual"] = sorted(manual)
             row["draft"] = draft
             self._save(row)
             return row
@@ -495,6 +506,7 @@ class Staging:
             os.replace(f.name, dest)
             row["replacement"] = hashlib.sha256(picture).hexdigest()
             row["draft"]["art"] = "replace"
+            row["manual"] = sorted(set(row.get("manual", [])) | {"art"})
             self._save(row)
             return row
 

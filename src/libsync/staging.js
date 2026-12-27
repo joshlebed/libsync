@@ -3,11 +3,13 @@
    versions forward, so they never replace an edit that is still on screen. */
 function stagingPanel(){
   const win=$('intake'),rows=$('stRows'),detail=$('stInspect'),panel=$('stPreview');
+  const fill=$('autoFill');
   const tabs={Inbox:['waiting','review','error'],Admitted:['admitted'],Hidden:['dismissed','archived']};
   const titles={Inbox:'Inbox',Admitted:'Rekordbox prep',Hidden:'Set aside'};
   const words={waiting:'Preparing',error:'Needs attention',dismissed:'Set aside',archived:'Archived'};
   const picked={Inbox:new Set(),Admitted:new Set(),Hidden:new Set()},seen={};
   const filings=new Map(),saving=new Map(),queue=[],inbox=['import','new batch'];
+  const directories=new WeakMap(),covers=new WeakMap();
   const STORE='libsync.staging.filing',IDLE=$('stHint').textContent,DROP=$('stDropTitle').textContent;
   const AUDIO=/\.(zip|mp3|wav|wave|flac|aiff?|m4a|aac|ogg|opus|alac)$/i;
   const KEEP=new Set(['base','sent','theirs','fault','retry','epoch','found']);
@@ -48,7 +50,7 @@ function stagingPanel(){
   // A redraw or a locked panel can drop the focused control. Keep focus in the dialog
   // so Tab and the shortcuts carry on from the track in hand.
   function refocus(from){
-    if(!win.open)return;
+    if(!win.open||fill.open)return;
     if(review){panel.focus({preventScroll:true});return;}
     // WebKit may focus the dialog itself when a clicked button disappears.
     for(const el of [from,rows.querySelector('.current button'),$('st'+tab),$('stClose')]){
@@ -363,7 +365,7 @@ function stagingPanel(){
     clearTimeout(timer);
     if(!win.open&&!sending)return;
     timer=setTimeout(async()=>{
-      if(!busy&&!review){
+      if(!busy&&!review&&!fill.open){
         try{
           const result=await sync();
           if(!review){
@@ -397,6 +399,8 @@ function stagingPanel(){
     $('stSave').disabled=!unsaved;
     $('stSelection').textContent=set.size+' selected';
     $('stReview').textContent=filing?(single?'Review this filing':'Review filing'):(single?'Review this track':'Review batch');
+    $('stFill').hidden=showing||tab!=='Inbox';
+    $('stFill').disabled=busy||sending!==null||!items.length;
     $('stReview').disabled=!items.length||(filing&&!items.some(r=>filings.has(r.id)));
     $('stCommit').textContent=review?.filing?'Approve filing':'Approve batch';
     $('stAll').hidden=$('stReview').hidden=showing||tab==='Hidden';
@@ -531,7 +535,7 @@ function stagingPanel(){
   function artwork(r){
     const d=r.draft,block=node('div'),results=node('div'),art=line(),choice=node('select');
     choice.setAttribute('aria-label','Cover treatment');
-    if(r.hasArt)art.append(picture(r,'front','Source'));
+    if(r.hasArt)art.append(picture(r,'front',r.meta.siblingArt?'Album folder':'Source'));
     if(r.replacement)art.append(picture(r,'replacement','Replacement'));
     choice.add(option(r.meta.source.copy?'Keep existing cover':'No embedded cover','keep'));
     if(r.hasArt)choice.add(option('Use normalized JPEG','normalize'));
@@ -887,7 +891,7 @@ function stagingPanel(){
   }
   async function open(receipt){
     const linked=typeof receipt==='string';
-    if(win.open){if(linked&&!busy&&!review){flush();locate(receipt);}return;}
+    if(win.open){if(linked&&!busy&&!review&&!fill.open){flush();locate(receipt);}return;}
     if($('slDialog').open)$('slDialog').close();
     win.showModal();
     await job(async()=>{
@@ -924,7 +928,10 @@ function stagingPanel(){
       const upload=queue.shift();
       sending.name=upload.name;sending.stop=new AbortController();progress();buttons();
       try{
-        const staged=await api('upload?'+new URLSearchParams({name:upload.name,batch}),upload,{signal:sending.stop.signal});
+        const params=new URLSearchParams({name:upload.name,batch}),cover=covers.get(upload);
+        if(cover)params.set('coverBytes',String(cover.size));
+        const body=cover?new Blob([cover,upload]):upload;
+        const staged=await api('upload?'+params,body,{signal:sending.stop.signal});
         for(const r of staged){if(r.duplicate)dups++;else{added++;first??=r.id;}}
       }catch(e){
         if(e.aborted){stopped=queue.length+1;queue.length=0;break;}
@@ -948,6 +955,18 @@ function stagingPanel(){
   function enqueue(files){
     const tracks=files.filter(f=>!f.name.startsWith('.')&&AUDIO.test(f.name));
     if(!tracks.length){message('Choose audio files, a folder with audio, or a ZIP.',true);return;}
+    // Send a single unambiguous, named sibling per directory. Folder paths stay local.
+    const directory=f=>directories.get(f)||f.webkitRelativePath?.split('/').slice(0,-1).join('/');
+    const art=new Map();
+    for(const f of files){
+      const dir=directory(f);
+      if(!dir||!f.size||f.size>12*1024**2||!/^(cover|front|folder|album)\.(jpe?g|png|webp)$/i.test(f.name))continue;
+      art.set(dir,art.has(dir)?null:f);
+    }
+    for(const f of tracks){
+      const cover=art.get(directory(f));
+      if(cover&&!/\.zip$/i.test(f.name))covers.set(f,cover);
+    }
     queue.push(...tracks);
     if(tab!=='Inbox')show('Inbox');
     else if($('stSearch').value){$('stSearch').value='';list();}
@@ -961,7 +980,11 @@ function stagingPanel(){
     if(!entries.some(e=>e.isDirectory))return plain;
     const out=[];
     async function walk(entry){
-      if(entry.isFile){out.push(await new Promise((ok,no)=>entry.file(ok,no)));return;}
+      if(entry.isFile){
+        const f=await new Promise((ok,no)=>entry.file(ok,no));
+        if(entry.fullPath)directories.set(f,entry.fullPath.split('/').slice(0,-1).join('/'));
+        out.push(f);return;
+      }
       const reader=entry.createReader();
       for(;;){
         const group=await new Promise((ok,no)=>reader.readEntries(ok,no));
@@ -1003,6 +1026,25 @@ function stagingPanel(){
     for(const r of items)add?set.add(r.id):set.delete(r.id);
     list();regroup();
   };
+  $('stFill').onclick=()=>job(async()=>{
+    const items=targets();
+    if(!items.length||items.length>100)throw Error('Select 1–100 drafts to auto-fill.');
+    for(const r of items){
+      if(r.theirs)throw Error(named(r)+' · Resolve the conflicting draft first.');
+      await persist(r);
+    }
+    const result=await api('suggest',{picks:items.map(identity)});
+    showAutoFill(result,{api,labels,inspect:id=>{locate(id);refocus();},done:result=>job(async()=>{
+      await refresh();
+      message('Updated '+plural(result.count,'draft')+'. Edit any value or review the batch before publishing.',false,
+        button('Undo auto-fill',async()=>{
+          if(data.items.some(dirty))throw Error('Save your edits first. Undo requires unchanged drafts.');
+          const back=await api('undo-fill',{token:result.undo});
+          await refresh();
+          message('Restored '+plural(back.count,'draft')+'.');
+        }));
+    })});
+  });
   $('stReview').onclick=()=>job(startReview);
   $('stReturn').onclick=()=>leave();
   $('stCommit').onclick=()=>job(async()=>{
@@ -1029,7 +1071,7 @@ function stagingPanel(){
   });
   // A click on plain text leaves focus on the page behind this modal. Its keys still belong here.
   document.addEventListener('keydown',e=>{
-    if(!win.open||e.isComposing||busy)return;
+    if(!win.open||fill.open||e.isComposing||busy)return;
     if(!win.contains(e.target)&&(e.target!==document.body||document.querySelectorAll('dialog[open]').length>1))return;
     const cmd=e.metaKey||e.ctrlKey,key=e.key.toLowerCase(),arrow=key==='arrowdown'||key==='arrowup';
     if(cmd&&key==='s'){e.preventDefault();if(!review&&tab==='Inbox')job(saveNow);}

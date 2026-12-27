@@ -8,6 +8,50 @@ preparing, drafts and errors. A dot on the mobile button means the inbox
 has items. The indicator refreshes when you return to the tab and once
 a minute while the library is visible.
 
+## Auto-fill a batch
+
+Open one arrival or check up to 100 drafts, then choose **Auto-fill**.
+Use **Select visible** after filtering to work on an entire purchase.
+Check each proposed change. Uncheck anything you disagree with, use
+**Skip track** to leave one out, or cancel the preview to edit by hand.
+
+- The first pass uses your file tags, other tracks in this upload, the
+  local catalog and the shared Spotify cache. It cleans common tag and
+  filename problems, keeps version information and checks for duplicate
+  names. A missing front cover can come from a single matching album
+  and artist in the same upload.
+- [Sync Spotify](catalog.md#check-spotify-playlists) when the cache needs
+  refreshing. A single exact artist and title match can be suggested.
+  Check the mix, especially when the cache lacks duration or ISRC. An
+  ambiguous match, conflicting duration or identifier, or an existing
+  library candidate needs your judgment. You can also link manually
+  before running Auto-fill. Clearing the link or choosing **Not on
+  Spotify** suppresses automatic linking.
+- Selected, current Spotify playlists map to local playlist paths.
+  The genre, tags, energy and emotion folders can add Libsync tags.
+  Libsync checks the label vocabulary in those playlists for aliases.
+  Ambiguous combinations start unchecked. Other destinations such as
+  setlists and monthly playlists are opt-in. One unambiguous star
+  playlist can fill a missing rating. Deselecting the Spotify match
+  disables its dependent suggestions.
+- **Copy tags to empty Rekordbox comments** previews a slash-separated
+  comment for XML export. It leaves existing comments alone. These are
+  Libsync labels and comments. Native My Tag assignments stay manual.
+- **Find metadata & covers** requests MusicBrainz results for each
+  eligible draft using its local artist and title. A single matching
+  release can fill missing release fields and supply a front image via
+  the Cover Art Archive. Check the edition and artwork before use.
+  **Stop lookup** keeps completed suggestions. A failed lookup leaves
+  the local pass available. Spotify audio, artwork and descriptive
+  metadata are never copied into ID3.
+
+**Apply to drafts** saves the checked changes together. You can still
+edit every value. Unchecked choices on updated drafts stay unchecked
+on a later pass. **Undo auto-fill** restores that batch while the drafts
+and catalog are unchanged. Previews and undo records are short-lived
+and disappear on restart. If another device edits a selected draft,
+refresh and review again. Only **Approve batch** publishes changes.
+
 ## Review an arrival
 
 1. Add your own audio, a folder of audio files, or an album ZIP. The server
@@ -66,7 +110,9 @@ No native My Tag assignment is inferred.
 Use raw audio up to 1 GiB and three hours per file. ZIP uploads are limited
 to 2 GiB compressed and expanded, 500 members and 100 tracks. A ZIP may
 contain a cover named cover, front, folder or album beside the tracks.
-Folder selection sends audio only. A failed ZIP may have staged earlier
+Folder selection and folder drops include a single image with one of those
+names beside the audio (JPEG, PNG or WebP up to 12 MB). Embedded artwork
+takes priority. Folder paths stay in the browser. A failed ZIP may have staged earlier
 entries. Retry the archive or the missing files. Identical bytes deduplicate.
 Approval is limited to 100 tracks per batch.
 

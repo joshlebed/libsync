@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import parse_qs
 
 from libsync import stage_routes
+from libsync.autofill import AutoFill
 from libsync.cleanup import Cleanup
 from libsync.exchange import library_index
 from libsync.hub import Hub, Problem, _Handler, _unique
@@ -479,6 +480,7 @@ def browser_server(hub, host, owner, address=("127.0.0.1", 0), *, spotify_id="",
     server.spotify = Spotify(hub, host, spotify_id)
     server.soulseek = soulseek
     server.staging = Staging(hub)
+    server.autofill = AutoFill(server.staging, server.spotify)
     server.host = host
     server.owner = owner
     server.index = None

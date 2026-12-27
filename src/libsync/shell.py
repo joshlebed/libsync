@@ -11,7 +11,16 @@ def bundle(soulseek=False):
     page = (root / "catalog.html").read_text()
     if soulseek:
         page = page.replace('<html lang="en">', '<html lang="en" data-soulseek>')
-    for name in ("tree", "filters", "table", "studio", "spotify", "soulseek", "staging"):
+    for name in (
+        "tree",
+        "filters",
+        "table",
+        "studio",
+        "spotify",
+        "soulseek",
+        "staging",
+        "autofill",
+    ):
         for suffix, tag, marker in (
             ("js", "script", f'<script src="/{name}.js"></script>'),
             ("css", "style", f'<link rel="stylesheet" href="/{name}.css">'),

@@ -4,7 +4,7 @@ import json
 import re
 from urllib.parse import parse_qs, urlsplit
 
-from libsync import cover_search
+from libsync import cover_search, intake_audio
 from libsync.hub import Problem, _unique
 from libsync.intake_audio import MAX_IMAGE
 from libsync.staging import MAX_ZIP
@@ -28,10 +28,14 @@ def _dispatch(h, stage):
             return h._json({"count": stage.inbox_count()})
         if path == "status":
             return h._json(stage.status())
+        if m := re.fullmatch(r"proposed/([0-9a-f]{40})/([0-9a-f]{64})", path):
+            return h._bytes(h.server.autofill.picture(m[1], m[2]), "image/jpeg")
         if m := re.fullmatch(r"(play|front|replacement)/([0-9a-f]{64})", path):
             row = stage.row(m[2])
             name = "preview.mp3" if m[1] == "play" else m[1] + ".jpg"
             file = stage.root / m[2] / name
+            if m[1] == "replacement" and not row.get("replacement"):
+                raise Problem(404, "No replacement cover")
             if not row.get("meta") or file.is_symlink() or not file.is_file():
                 raise Problem(404, "Preview unavailable")
             return h._send_blob(file, "audio/mpeg" if m[1] == "play" else "image/jpeg")
@@ -42,7 +46,22 @@ def _dispatch(h, stage):
     if path == "upload":
         if size > MAX_ZIP:
             raise Problem(413, "File too large")
-        return h._json(stage.upload(query["name"][0], h.rfile, size, query["batch"][0]), 202)
+        count = int(query.get("coverBytes", ["0"])[0])
+        picture = None
+        if count:
+            if not 0 < count <= MAX_IMAGE or count >= size:
+                raise ValueError("Invalid cover length")
+            raw = h.rfile.read(count)
+            if len(raw) != count:
+                raise ValueError("Incomplete cover")
+            try:
+                picture = intake_audio.artwork(raw)
+            except ValueError:
+                pass  # A damaged sidecar must not block intake of intact audio.
+            size -= count
+        return h._json(
+            stage.upload(query["name"][0], h.rfile, size, query["batch"][0], picture=picture), 202
+        )
     if path == "art":
         if size > MAX_IMAGE:
             raise Problem(413, "Cover too large")
@@ -55,6 +74,14 @@ def _dispatch(h, stage):
     body = json.loads(h.rfile.read(size), object_pairs_hook=_unique)
     if not isinstance(body, dict):
         raise ValueError
+    if path == "suggest":
+        return h._json(h.server.autofill.preview(body["picks"], json.loads(h._index()[2])))
+    if path == "enrich":
+        return h._json(h.server.autofill.enrich(body["token"], body["id"]))
+    if path == "fill":
+        return h._json(h.server.autofill.apply(body["token"], body["picks"]))
+    if path == "undo-fill":
+        return h._json(h.server.autofill.undo(body["token"]))
     if path == "draft":
         return h._json(stage.save_draft(body["id"], body["version"], body["draft"]))
     if path == "action":
