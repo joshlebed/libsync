@@ -62,6 +62,14 @@ def test_archive_and_review(tmp_path):
     assert len(rows) == 2 and all(r.get("hasArt") for r in rows)
     key = rows[0]["id"]
     stale = preview(stage)
+    other = rows[1]
+    broken = json.loads(json.dumps(other["draft"]))
+    broken["fields"]["year"] = "20"
+    stage.save_draft(other["id"], other["version"], broken)
+    with pytest.raises(ValueError, match="Use a four-digit year") as error:
+        preview(stage)
+    assert other["name"] in str(error.value)
+    stage.save_draft(other["id"], stage.row(other["id"])["version"], other["draft"])
     assert stage.hub.state()["revision"] == 0
     row = stage.row(key)
     d = row["draft"]
@@ -76,7 +84,15 @@ def test_archive_and_review(tmp_path):
     reviewed = preview(stage)
     assert reviewed["changes"][0]["deleteSource"]
     assert reviewed["changes"][0]["playlists"] == [INBOX, ["Sets", "Night"]]
+    interrupted = stage.row(key)
+    assert stage.inbox_count() == 2
     result = stage.commit(reviewed["token"])
+    assert stage.inbox_count() == 0
+    # Simulate a crash after catalog admission but before marking the intake row.
+    admitted = stage.row(key)
+    stage._save(interrupted)
+    assert stage.inbox_count() == 0
+    stage._save(admitted)
     with pytest.raises(Problem):
         stage.commit(reviewed["token"])
     state = stage.hub.state()
@@ -176,6 +192,8 @@ def test_routes(tmp_path, monkeypatch):
             assert requests.post(endpoint, headers=headers, data=data).status_code == 403
         assert requests.post(endpoint, headers=AUTH, data=data).status_code == 202
         assert server.staging.process_one()
+        assert requests.get(base + "count").status_code == 403
+        assert requests.get(base + "count", headers=AUTH).json() == {"count": 1}
         assert requests.get(base + "status").status_code == 403
         row = requests.get(base + "status", headers=AUTH).json()["items"][0]
         key = row["id"]
@@ -254,6 +272,11 @@ def session(tmp_path):
                 )
                 r.fulfill(
                     status=res.status_code,
+                    headers={
+                        k: v
+                        for k, v in res.headers.items()
+                        if k.lower() in ("content-range", "accept-ranges")
+                    },
                     body=res.content,
                     content_type=res.headers["Content-Type"],
                 )
@@ -315,6 +338,61 @@ def test_browser_upload_and_approval(tmp_path):
         page.locator("#intakeMobile").click()
         expect(page.locator("#intake")).to_be_visible()
         assert not errors
+
+
+@media
+@browser
+def test_folder_drop_cancel_and_audition(tmp_path):
+    from playwright.sync_api import expect
+
+    folder = tmp_path / "music"
+    folder.mkdir()
+    tone(folder / "A - One.wav", 440)
+    tone(folder / "A - Two.wav", 520)
+    (folder / "notes.txt").write_text("skip this")
+    with session(tmp_path) as (page, stage, errors):
+        page.goto(ORIGIN + "/#staging")
+        expect(page.locator("#stRows")).to_contain_text("No matching arrivals")
+        page.evaluate("""() => {
+          const picker = document.createElement('input');
+          picker.type = 'file'; picker.multiple = true; picker.id = 'testFolder';
+          document.body.append(picker);
+        }""")
+        page.locator("#testFolder").set_input_files(sorted(folder.iterdir()))
+        # Model a browser returning directory entries in pages, then cancel between files.
+        page.evaluate("""() => {
+          const original = window.fetch;
+          let sent = false;
+          window.fetch = async (...args) => {
+            if (sent && args[0] === '/stage/status') {
+              window.fetch = original;
+              document.getElementById('stStop').click();
+            }
+            const res = await original(...args);
+            if (args[0].startsWith('/stage/upload?')) sent = true;
+            return res;
+          };
+          const pages = Array.from(document.getElementById('testFolder').files,
+            f => [{isFile:true, file:ok=>ok(f)}]);
+          const dir = {isDirectory:true, createReader:()=>({readEntries:ok=>ok(pages.shift()||[])})};
+          const ev = new Event('drop', {bubbles:true, cancelable:true});
+          Object.defineProperty(ev, 'dataTransfer', {value:{files:[],items:[{webkitGetAsEntry:()=>dir}]}});
+          document.getElementById('stDrop').dispatchEvent(ev);
+        }""")
+        expect(page.locator("#stAlert")).to_contain_text("1 staged · 1 cancelled")
+        assert [r["name"] for r in stage.status()["items"]] == ["A - One.wav"]
+        page.locator("#stFolder").set_input_files(folder)
+        expect(page.locator("#stAlert")).to_contain_text("1 staged · 1 previously received")
+        expect(page.locator("#stRows .stSuccess")).to_have_count(2)
+        # Loop a muted, generated tone. Refresh redraws the inspector for the same receipt.
+        player = page.locator("#stInspect audio")
+        player.evaluate("e=>{window.sample=e; e.muted=true; e.loop=true; return e.play()}")
+        page.locator("#stRefresh").click()
+        expect(page.locator("#stRefresh")).to_be_enabled()
+        assert player.evaluate("e=>e===window.sample && !e.paused")
+        page.locator("#stRows > div:not(.current) button").click()
+        assert player.evaluate("e=>e!==window.sample && window.sample.paused")
+        assert stage.hub.state()["revision"] == 1 and not errors
 
 
 @media
@@ -400,14 +478,42 @@ def test_browser_keeps_drafts(tmp_path):
         page.locator("#stSave").click()
         expect(page.locator("#stAlert")).to_contain_text("Draft saved")
         assert saved()["fields"]["label"] == "Local"
-        # Setting aside is reversible in place.
-        page.locator("#stInspect").get_by_role("button", name="Set aside").click()
+        # An invalid draft needs an explicit discard. Failed requests preserve the edit.
+        field(page, "MP3 filename").fill("")
+        aside = page.locator("#stInspect").get_by_role("button", name="Set aside")
+        aside.click()
+        discard = page.get_by_role("button", name="Discard unsaved edits and set aside")
+        expect(discard).to_be_visible()
+        assert stage.row(key)["state"] == "review"
+        page.route("**/stage/action", lambda r: r.abort())
+        discard.click()
+        expect(page.locator("#stAlert")).to_contain_text("unreachable")
+        expect(field(page, "MP3 filename")).to_have_value("")
+        page.unroute("**/stage/action")
+        aside.click()
+        discard.click()
         expect(page.locator("#stAlert")).to_contain_text("Nothing was deleted")
         expect(page.locator("#stHidden")).to_have_text("Set aside · 1")
         page.locator("#stAlert").get_by_role("button", name="Undo").click()
         expect(page.locator("#stInspect")).to_contain_text("Metadata")
         expect(field(page, "Label")).to_have_value("Local")
         assert stage.hub.state()["revision"] == 1
+        # Closed, the sidebar count still follows the hub, and a new page starts with it.
+        page.locator("#stClose").click()
+        expect(page.locator("#intakeCount")).to_have_text("1")
+        stage.action(key, stage.row(key)["version"], "dismiss")
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        expect(page.locator("#intakeCount")).to_have_text("0")
+        expect(page.locator("#intakeMobile")).to_have_attribute(
+            "aria-label", "Staging · 0 in inbox"
+        )
+        stage.action(key, stage.row(key)["version"], "restore")
+        page.goto(ORIGIN + "/")
+        expect(page.locator("#intakeCount")).to_have_text("1")
+        expect(page.locator("#intakeMobile")).to_have_attribute(
+            "aria-label", "Staging · 1 in inbox"
+        )
+        expect(page.locator("#intake")).to_be_hidden()
         assert not errors
 
 
@@ -437,6 +543,22 @@ def test_browser_batch_review_and_filing(tmp_path):
         expect(page.locator("#stRows .stSuccess")).to_have_count(2)
         expect(page.locator("#stInbox")).to_have_text("Inbox · 2")
         expect(page.locator("#stInspect h2")).to_have_text("Artist - One.wav")
+        page.set_viewport_size({"width": 390, "height": 820})
+        expect(page.locator("#stNext")).to_be_disabled()
+        page.locator("#stPrev").click()
+        expect(page.locator("#stInspect h2")).to_have_text("Artist - Two.wav")
+        expect(page.locator("#stPrev")).to_be_disabled()
+        page.locator("#stNext").click()
+        expect(page.locator("#stInspect h2")).to_have_text("Artist - One.wav")
+        page.locator("#stSearch").fill("Two")
+        expect(page.locator("#stPrev")).to_be_disabled()
+        page.locator("#stNext").click()
+        expect(page.locator("#stInspect h2")).to_have_text("Artist - Two.wav")
+        expect(page.locator("#stNext")).to_be_disabled()
+        page.locator("#stSearch").fill("")
+        page.locator("#stNext").click()
+        assert page.locator("#stLeft .stBar").evaluate("e=>e.scrollWidth<=e.clientWidth")
+        page.set_viewport_size({"width": 1200, "height": 800})
         # One arrival needs no checkbox, and still gets a preview first.
         expect(page.locator("#stReview")).to_have_text("Review this track")
         page.locator("#stReview").click()

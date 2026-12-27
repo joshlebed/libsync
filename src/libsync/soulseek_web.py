@@ -214,13 +214,14 @@ class Soulseek:
                     )
         return sorted(items, key=lambda item: item["requested"], reverse=True)
 
-    def download(self, search_id, choice):
+    def download(self, search_id, choice, *, identify=False):
         with self.lock:
             files = self.results(search_id)["files"]
             item = next((row for row in files if row["key"] == choice), None)
             if not item or item["locked"]:
                 raise Problem(409, "Choose an available file from the search results.")
-            for prior in self.transfers():
+            before = self.transfers()
+            for prior in before:
                 if prior["name"].casefold() == item["name"].casefold() and (
                     not prior["finished"] or "Succeeded" in prior["state"]
                 ):
@@ -233,7 +234,36 @@ class Soulseek:
                 raise Problem(
                     409, "This file could not be queued. Check Downloads or try another source."
                 )
-            return {"queued": True}
+            result = {"queued": True}
+            if not identify:
+                return result
+            # Prefer the worker's receipt. If none is returned, require one new exact match.
+            known = {t["id"] for t in before}
+            enqueued = response["enqueued"]
+            if isinstance(enqueued, list) and len(enqueued) == 1 and isinstance(enqueued[0], dict):
+                entry = enqueued[0]
+                if (
+                    isinstance(entry.get("id"), str)
+                    and entry["id"] not in known
+                    and entry.get("filename") == item["filename"]
+                    and entry.get("size") == item["size"]
+                ):
+                    result["transfer"] = entry["id"]
+                    return result
+            try:
+                new = [
+                    t["id"]
+                    for t in self.transfers()
+                    if t["id"] not in known
+                    and t["name"] == item["name"]
+                    and t["size"] == item["size"]
+                    and t["user"] == item["user"]
+                ]
+                if len(new) == 1:
+                    result["transfer"] = new[0]
+            except (Problem, ValueError, KeyError, TypeError):
+                pass  # The enqueue succeeded. A missing hint is safe to choose manually.
+            return result
 
     def cancel(self, transfer_id):
         with self.lock:

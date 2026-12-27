@@ -27,7 +27,7 @@ function stagingPanel(){
     Object.fromEntries(Object.entries(x).sort(([a],[b])=>a<b?-1:a>b?1:0)):x);
   // An emptied field and a missing one are the same draft.
   const snap=d=>canon({...d,fields:Object.fromEntries(Object.entries(d.fields).filter(([,v])=>v!==''))});
-  let data={items:[]},index=new Map(),sp,tab='Inbox',currentId,busy=false,review,timer,saver,lib,player,sending=null,anchor=-1,down=false;
+  let data={items:[]},index=new Map(),sp,tab='Inbox',currentId,busy=false,review,timer,peek,saver,lib,player,sending=null,anchor=-1,down=false;
   let advise=()=>{},regroup=()=>{};
   const byId=id=>index.get(id), current=()=>index.get(currentId), picks=()=>picked[tab];
   const inTab=(r,name=tab)=>tabs[name].includes(r.state);
@@ -280,7 +280,7 @@ function stagingPanel(){
   }
 
   function sig(r){
-    return r?canon([r.id,r.state,r.error,r.name,r.hasArt,r.replacement,r.duplicate,r.uid,r.prep,r.memberships,r.devices,
+    return r?canon([r.id,r.state,r.error,r.name,r.spotifyHint,r.hasArt,r.replacement,r.duplicate,r.uid,r.prep,r.memberships,r.devices,
       r.epoch,!!r.theirs,data.active,data.offered]):'';
   }
   function adopt(latest){
@@ -318,7 +318,7 @@ function stagingPanel(){
     }
     for(const id of [...filings.keys()])tidy(id);
     stash();
-    $('intakeCount').textContent=String(items.filter(r=>inTab(r,'Inbox')).length);
+    showCount(items.filter(r=>inTab(r,'Inbox')).length);
     // null means a linked arrival was unavailable. Leave the inspector empty until the reviewer chooses.
     if(currentId!==null&&(!current()||!inTab(current())))currentId=visibleRows()[0]?.id;
     return {fresh,lost,redraw:was!==currentId||before!==sig(current())};
@@ -337,6 +337,25 @@ function stagingPanel(){
     clearTimeout(timer);
     const result=await sync();
     render();schedule();settle(result);
+  }
+  let countRequest=0;
+  function showCount(n){
+    countRequest++;
+    $('intakeCount').textContent=String(n);
+    $('intakeMobile').setAttribute('aria-label','Staging · '+n+' in inbox');
+    $('intakeMobile').classList.toggle('pending',n>0);
+  }
+  // A slow sidebar response must not replace a newer count from an open panel.
+  async function glance(){
+    clearTimeout(peek);
+    const turn=++countRequest;
+    if(win.open||sending||document.hidden)return;
+    try{
+      const {count}=await api('count');
+      if(turn!==countRequest)return;
+      if(!win.open)showCount(count);
+    }catch{if(turn!==countRequest)return;}
+    if(!win.open&&!document.hidden)peek=setTimeout(glance,60000);
   }
   function schedule(){
     clearTimeout(timer);
@@ -379,7 +398,9 @@ function stagingPanel(){
     $('stReview').disabled=!items.length||(filing&&!items.some(r=>filings.has(r.id)));
     $('stCommit').textContent=review?.filing?'Approve filing':'Approve batch';
     $('stAll').hidden=$('stReview').hidden=showing||tab==='Hidden';
-    const open=visibleRows().filter(eligible);
+    const visible=visibleRows(),pos=visible.indexOf(current()),open=visible.filter(eligible);
+    $('stPrev').disabled=pos<=0;
+    $('stNext').disabled=pos>=visible.length-1;
     $('stAll').disabled=!open.length;
     $('stAll').textContent=!open.length||open.some(r=>!set.has(r.id))?'Select visible':'Clear visible';
     $('stHelp').textContent=['Alt ↑ ↓ Previous or next',tab==='Inbox'&&'⌘ / Ctrl S Save',tab!=='Hidden'&&'⌘ / Ctrl Enter Review'].filter(Boolean).join(' · ');
@@ -478,6 +499,7 @@ function stagingPanel(){
       const scores=(sp?.rows||[]).filter(x=>Object.keys(x.sources).some(id=>sp.lists.some(p=>p.id===id&&p.selected))).map(x=>{
         const t=norm(x.title),a=norm(x.artist),hay=a+' '+t;
         if(q)return [x,q.split(' ').every(w=>hay.includes(w))?1:0];
+        if(x.uri===r.spotifyHint)return [x,20];
         const title=norm(d.fields.title),artist=norm(d.fields.artist);
         if(d.fields.isrc&&x.isrc&&x.isrc.toUpperCase()===d.fields.isrc.toUpperCase())return [x,12];
         return [x,(t&&title===t?6:t.length>=4&&(name.includes(t)||title.includes(t))?4:0)+(a&&a===artist?2:0)];
@@ -485,6 +507,7 @@ function stagingPanel(){
       for(const [x] of scores){
         if(x.uri===d.spotify)continue;
         const details=[x.artist,x.title,x.group,Object.keys(x.sources).length+' lists'];
+        if(x.uri===r.spotifyHint)details.unshift('From your Spotify search');
         if(x.durationMs){
           details.push(Math.round(x.durationMs/1000)+' s');
           if(Math.abs(x.durationMs/1000-r.meta.source.length)>4)details.push('Duration differs');
@@ -615,9 +638,20 @@ function stagingPanel(){
     })));
     return box;
   }
-  function act(r,action){return async()=>{
+  function act(r,action,discard){return async()=>{
     const items=visibleRows(),i=items.indexOf(r);
-    await editOnce(r,()=>api('action',{...identity(r),action}));
+    const apply=()=>api('action',{...identity(r),action});
+    if(action==='dismiss'&&dirty(r)&&blocked(r)&&!r.theirs){
+      const unsaved=snap(r.draft);
+      if(!discard||discard!==unsaved||current()!==r){
+        message(blocked(r)+'. Fix it to save your edits, or set aside the last saved version.',true,
+          button('Discard unsaved edits and set aside',act(r,action,unsaved)));
+        return;
+      }
+      // Discard only after the hub accepted the exact version. A failed request keeps edits.
+      const saved=await apply();
+      r.draft=saved.draft;r.base=snap(saved.draft);r.version=saved.version;
+    }else await editOnce(r,apply);
     picks().delete(r.id);
     currentId=(items[i+1]||items[i-1])?.id;
     await refresh();
@@ -884,6 +918,7 @@ function stagingPanel(){
     sending={done:0};
     schedule();
     while(queue.length){
+      if(sending.cancelled){stopped=queue.length;queue.length=0;break;}
       const upload=queue.shift();
       sending.name=upload.name;sending.stop=new AbortController();progress();buttons();
       try{
@@ -902,7 +937,7 @@ function stagingPanel(){
         else if(!review){if(redraw)render();else list();}
       }catch{}
     }
-    sending=null;progress();buttons();schedule();
+    sending=null;progress();buttons();schedule();glance();
     const note=[added+' staged',dups&&dups+' previously received',stopped&&stopped+' cancelled',
       failed.length&&failed.length+' failed · '+failed.slice(0,3).map(x=>x.upload.name+' ('+x.why+')').join(', ')+(failed.length>3?' …':'')].filter(Boolean).join(' · ');
     if(win.open)message(note,!!failed.length,...(failed.length?[tap('Retry failed',()=>{message();enqueue(failed.map(x=>x.upload));})]:[]));
@@ -946,9 +981,13 @@ function stagingPanel(){
     e.preventDefault();drop.classList.remove('overFile');
     if(!review)dropped(e.dataTransfer).then(enqueue,()=>message('Unable to read the dropped folder. Use Folder instead.',true));
   };
-  $('stStop').onclick=()=>sending?.stop?.abort();
+  $('stStop').onclick=()=>{
+    if(sending){sending.cancelled=true;sending.stop?.abort();}
+  };
   for(const name in tabs)$('st'+name).onclick=()=>show(name);
   $('stSearch').oninput=()=>{anchor=-1;list();};
+  $('stPrev').onclick=()=>step(-1,false);
+  $('stNext').onclick=()=>step(1,false);
   async function saveNow(){
     const left=await flush();
     if(!left.length){message('Draft saved on the server.');return;}
@@ -1006,13 +1045,17 @@ function stagingPanel(){
       // Spotify compares against the saved drafts. A close event alone can race that save.
       if(!win.open)win.dispatchEvent(new Event('staging-settled'));
       if(left.length&&!win.open)notify(plural(left.length,'staging draft')+' not saved · '+reason(left[0])+'. Reopen Staging to finish.',true);
+      glance();
     });
     if(sending)schedule();
   });
   window.addEventListener('beforeunload',e=>{
     if(sending||filings.size||data.items.some(dirty)){e.preventDefault();e.returnValue=true;}
   });
-  document.addEventListener('visibilitychange',()=>{if(document.hidden&&data.items.some(dirty))flush(true);});
+  document.addEventListener('visibilitychange',()=>{
+    if(!document.hidden)glance();
+    else if(data.items.some(dirty))flush(true);
+  });
   unstash();
   for(const id of ['intakeMobile','intakeOpen','intakeDownloads']){$(id).hidden=false;$(id).onclick=open;}
   window.addEventListener('staging-open',e=>open(e.detail));
@@ -1020,6 +1063,6 @@ function stagingPanel(){
     const match=/^#staging(?:\/([a-f0-9]{64}))?$/.exec(location.hash);
     if(match&&(match[1]||!win.open))open(match[1]);
   }
-  route();
+  route();glance();
   window.addEventListener('hashchange',route);
 }

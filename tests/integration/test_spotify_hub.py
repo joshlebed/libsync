@@ -459,20 +459,27 @@ def test_spotify_browser(tmp_path, fake):
         if shutil.which("ffmpeg"):
             from libsync.lab import tone
 
-            wav = tmp_path / "Sample - Wanted.wav"
+            wav = tmp_path / "Unknown - Alternate Mix.wav"
             tone(wav, 450)
             with wav.open("rb") as audio:
                 inbox.receive(wav.name, audio, wav.stat().st_size, transfer=completed["id"])
             assert inbox.process_one()
         else:
-            inbox.receive("Sample - Wanted.wav", io.BytesIO(b"sample"), 6, transfer=completed["id"])
+            inbox.receive(
+                "Unknown - Alternate Mix.wav", io.BytesIO(b"sample"), 6, transfer=completed["id"]
+            )
         inbox.receive("Fast.mp3", io.BytesIO(b"other"), 5)
         page.locator("#slRefresh").click()
         page.get_by_role("button", name="Open Fast.mp3 in Staging").click()
-        expect(page.locator("#stInspect")).to_contain_text("Sample - Wanted.wav")
+        expect(page.locator("#stInspect")).to_contain_text("Unknown - Alternate Mix.wav")
         expect(page.locator("#slDialog")).to_be_hidden()
         if shutil.which("ffmpeg"):
-            page.get_by_placeholder("Search cached artist or title").fill("Wanted")
+            # The search intent survives the queue and a separate hub instance, even when
+            # the filename has no overlap. It is never applied on the user's behalf.
+            expect(page.locator("#stInspect")).to_contain_text("From your Spotify search")
+            expect(page.locator("#stInspect")).to_contain_text("Sample · Wanted")
+            assert not inbox.matches()
+            assert all(SECOND not in str(call) for call in worker.calls)
             page.locator("#stInspect").get_by_role("button", name="Link", exact=True).click()
         page.locator("#stClose").click()
         if shutil.which("ffmpeg"):

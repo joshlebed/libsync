@@ -353,7 +353,12 @@ textarea { resize:vertical }
   <div id="stAlert" role="status" hidden></div>
   <div id="stBody">
     <div id="stLeft">
-      <div class="stBar"><input id="stSearch" type="search" placeholder="Filter by song or source…" aria-label="Filter staging"><button id="stRefresh">Refresh</button></div>
+      <div class="stBar">
+        <input id="stSearch" type="search" placeholder="Filter by song or source…" aria-label="Filter staging">
+        <button id="stRefresh">Refresh</button>
+        <button id="stPrev" aria-label="Previous track" title="Previous track">↑</button>
+        <button id="stNext" aria-label="Next track" title="Next track">↓</button>
+      </div>
       <div id="stRows"></div>
     </div>
     <div id="stInspect"></div>

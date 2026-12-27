@@ -14,7 +14,7 @@ import unicodedata
 import zipfile
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from libsync import intake_audio as audio
 from libsync.exchange import INBOX, digest, library_index, normalized, playlist_key
@@ -22,6 +22,7 @@ from libsync.hub import CHUNK, DIGEST, Problem, _sync_dir
 from libsync.prep import Prep, receipt_current
 
 LOG = logging.getLogger(__name__)
+HINT_TTL = 30 * 86400
 MAX_BATCH = 100
 MAX_ZIP = 2 * 1024**3
 CLEANUP = {".wav", ".wave", ".flac"}
@@ -174,6 +175,49 @@ class Staging:
         with hub._db() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS libsync_intake
             (hub TEXT NOT NULL, id TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(hub,id))""")
+
+            db.execute("""CREATE TABLE IF NOT EXISTS libsync_transfer_hints (
+                hub TEXT NOT NULL, transfer TEXT NOT NULL, spotify TEXT NOT NULL,
+                created BIGINT NOT NULL, PRIMARY KEY(hub,transfer))""")
+
+    def remember_source(self, transfer, uri):
+        """A hint belongs to a worker receipt, never to a filename or a peer."""
+        if not isinstance(transfer, str):
+            return False
+        try:
+            if str(UUID(transfer)) != transfer:
+                return False
+        except ValueError:
+            return False
+        now = int(time.time())
+        insert = """INSERT INTO libsync_transfer_hints VALUES(?,?,?,?)
+                    ON CONFLICT(hub,transfer) DO NOTHING"""
+        prune = "DELETE FROM libsync_transfer_hints WHERE hub=? AND created<?"
+        try:
+            with self.hub._db() as db:
+                db.execute(
+                    prune.replace("?", "%s") if self.hub.dsn else prune,
+                    (self.hub.id, now - HINT_TTL),
+                )
+                row = db.execute(
+                    insert.replace("?", "%s") if self.hub.dsn else insert,
+                    (self.hub.id, transfer, uri, now),
+                )
+                return row.rowcount == 1
+        except Exception:
+            # Never report a failed transfer after the worker accepted it.
+            LOG.exception("Could not save the Spotify suggestion")
+            return False
+
+    def _hints(self):
+        query = "SELECT transfer,spotify FROM libsync_transfer_hints WHERE hub=? AND created>=?"
+        with self.hub._db() as db:
+            return dict(
+                db.execute(
+                    query.replace("?", "%s") if self.hub.dsn else query,
+                    (self.hub.id, int(time.time()) - HINT_TTL),
+                )
+            )
 
     def _rows(self):
         with self.hub._db() as db:
@@ -478,16 +522,34 @@ class Staging:
             if r["state"] == "review" and r["draft"].get("spotify", "").startswith("spotify:track:")
         }
 
+    @staticmethod
+    def _managed(catalog):
+        return {
+            v["tags"]["receipt"]: k
+            for k, v in catalog["tracks"].items()
+            if v["tags"].get("receipt")
+        }
+
+    def inbox_count(self):
+        """Keep the closed sidebar current without loading the prep ledger or sending drafts."""
+        with self.lock:
+            pending = {
+                key
+                for key, row in self._rows().items()
+                if row["state"] in ("waiting", "review", "error")
+            }
+            # Catalog admission can survive a crash before the receipt update.
+            if pending:
+                pending.difference_update(self._managed(self.hub.state()))
+            return len(pending)
+
     def status(self):
         with self.lock:
             rows = self._rows()
             catalog = self.hub.state()
             ledger = self.prep.status()
-            managed = {
-                v["tags"].get("receipt"): k
-                for k, v in catalog["tracks"].items()
-                if v["tags"].get("receipt")
-            }
+            managed = self._managed(catalog)
+            hints = self._hints() if any(r.get("transfer") for r in rows.values()) else {}
             seen = {}
             for t in catalog["tracks"].values():
                 for value in (t["sha256"], t["tags"].get("audioHash")):
@@ -533,6 +595,8 @@ class Staging:
                 elif row["state"] == "admitted":
                     row["state"] = "archived"
                 elif row.get("meta"):
+                    if row["state"] == "review" and row.get("transfer") in hints:
+                        row["spotifyHint"] = hints[row["transfer"]]
                     m = row["meta"]
                     row["duplicate"] = (
                         seen.get(row["id"]) or seen.get(m["preview"]) or seen.get(m["audio"])
@@ -574,11 +638,14 @@ class Staging:
             if any(t["tags"].get("receipt") == key for t in state["tracks"].values()):
                 raise Problem(409, "This intake has already been published")
             d = row["draft"]
-            _validate_draft(d)
-            fields = _fields(d)
-            name = _name(d["name"])
-            if Path(name).suffix.lower() != ".mp3":
-                raise ValueError("Use an MP3 output name")
+            try:
+                _validate_draft(d)
+                fields = _fields(d)
+                name = _name(d["name"])
+                if Path(name).suffix.lower() != ".mp3":
+                    raise ValueError("Use an MP3 output name")
+            except ValueError as exc:
+                raise ValueError(f"{row['name']} · {exc}") from exc
             if normalized(name) in names:
                 raise ValueError(f"Choose a unique filename for {name}")
             names.add(normalized(name))

@@ -3,6 +3,7 @@ function soulseekPanel() {
   const dialog=$('slDialog'), query=$('slQuery'), list=$('slList'), filter=$('slFilter');
   const sort=$('slSort'), recent=$('slRecent'), defaults='mp3 minbitrate:315';
   let files=[], downloads=[], id='', loading=false, queue=false, epoch=0, timer, limit=100, received=0;
+  let spotifySource;
   const speed=n=>!n?'—':n>=1048576?(n/1048576).toFixed(1)+' MB/s':Math.ceil(n/1024)+' KB/s';
   const size=n=>(n/1048576).toFixed(1)+' MB';
   const duration=n=>n?Math.floor(n/60)+':'+String(n%60).padStart(2,'0'):'—';
@@ -51,7 +52,7 @@ function soulseekPanel() {
     const button=node('button','',file.locked?'Locked':'Download');
     button.disabled=file.locked;
     button.setAttribute('aria-label',button.textContent+' '+file.name+' from '+file.user);
-    button.onclick=()=>act(button,'download',{id,key:file.key});
+    button.onclick=()=>act(button,'download',{id,key:file.key,spotify:spotifySource?.uri});
     row.append(title,quality,upload,slot,button);
     return row;
   }
@@ -146,6 +147,7 @@ function soulseekPanel() {
     }
   }
   async function search(previous='',retry=true){
+    if(previous||query.value.trim()!==spotifySource?.text)spotifySource=undefined;
     const turn=++epoch;
     clearTimeout(timer);note(''); files=[];id='';received=0;loading=true;view(false);
     $('slSubmit').disabled=true;
@@ -178,8 +180,11 @@ function soulseekPanel() {
     const turn=++epoch;
     clearTimeout(timer);button.disabled=true;note('');
     try{
-      await api(path,body);
-      if(turn===epoch)change(true);
+      const result=await api(path,body);
+      if(turn===epoch){
+        change(true);
+        if(result.matchSaved===false)note('Queued. Choose the Spotify match manually in Staging.');
+      }
     }catch(error){
       if(turn===epoch){
         note(error.message);button.disabled=false;
@@ -187,8 +192,9 @@ function soulseekPanel() {
       }
     }
   }
-  function open(text=''){
+  function open(text='',uri){
     if(dialog.open)return;
+    spotifySource=uri?{text:text.trim(),uri}:undefined;
     query.value=text;files=[];downloads=[];id='';loading=false;
     filter.value=defaults;sort.value='queue';
     $('slConnection').textContent='Checking server…';

@@ -273,3 +273,39 @@ def test_download_receipt_survives_deduplicated_transfer(tmp_path):
             {"id": row["id"], "state": "waiting"},
             None,
         ]
+
+
+@pytest.mark.parametrize("count", [1, 2])
+def test_spotify_hint_requires_one_new_transfer(tmp_path, count):
+    from libsync.staging import Staging
+
+    class ReceiptFixture(Fixture):
+        def request(self, path, body=None, method=None):
+            result = super().request(path, body, method)
+            if path == "transfers/downloads/fast%20peer":
+                if count == 2:
+                    self.queue.append(dict(self.queue[0], id=str(uuid4())))
+                return {"enqueued": count}
+            return result
+
+    hub = Hub(tmp_path)
+    worker = ReceiptFixture()
+    uri = "spotify:track:" + "a" * 22
+    choices = worker.results(worker.search_id)["files"]
+    key = next(x["key"] for x in choices if x["name"] == "Fast.mp3")
+    with gateway(hub, worker) as url:
+
+        def assign(value):
+            return requests.post(
+                url + "/soulseek/download",
+                headers=HEADERS,
+                json={"id": worker.search_id, "key": key, "spotify": value},
+            )
+
+        assert assign("invalid").status_code == 400 and not worker.queue
+        response = assign(uri)
+        assert response.status_code == 202 and response.json()["queued"]
+        assert response.json()["matchSaved"] == (count == 1)
+        saved = Staging(hub)._hints()
+        assert saved == ({worker.queue[0]["id"]: uri} if count == 1 else {})
+        assert all(uri not in str(call) for call in worker.calls)

@@ -157,7 +157,7 @@ function spotifyPanel() {
       line.classList.add('slClickable');
       line.onclick=event=>{
         if(event.target.closest('a'))return;
-        soulseek.open([row.artist,row.title].filter(Boolean).join(' '));
+        soulseek.open([row.artist,row.title].filter(Boolean).join(' '),row.uri);
       };
     }
     line.append(track,where,link);

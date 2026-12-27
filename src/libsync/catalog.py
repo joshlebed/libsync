@@ -393,7 +393,17 @@ class Browser(Catalog):
         if path == "search":
             return self._json(worker.search(body.get("query")), 202)
         if path == "download":
-            return self._json(worker.download(body.get("id"), body.get("key")), 202)
+            uri = body.get("spotify")
+            if uri is not None and (
+                not isinstance(uri, str) or not re.fullmatch(r"spotify:track:[A-Za-z0-9]{22}", uri)
+            ):
+                raise ValueError
+            result = worker.download(body.get("id"), body.get("key"), identify=bool(uri))
+            if uri:
+                result["matchSaved"] = self.server.staging.remember_source(
+                    result.pop("transfer", None), uri
+                )
+            return self._json(result, 202)
         if path == "cancel":
             return self._json(worker.cancel(body.get("id")))
         raise Problem(404, "Unknown endpoint")

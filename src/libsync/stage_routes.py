@@ -24,6 +24,8 @@ def _dispatch(h, stage):
     path = url.path.removeprefix("/stage/")
     query = parse_qs(url.query, max_num_fields=4)
     if h.command in {"GET", "HEAD"}:
+        if path == "count":
+            return h._json({"count": stage.inbox_count()})
         if path == "status":
             return h._json(stage.status())
         if m := re.fullmatch(r"(play|front|replacement)/([0-9a-f]{64})", path):

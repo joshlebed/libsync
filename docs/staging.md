@@ -3,7 +3,10 @@
 Open **Staging** in the [private library](catalog.md) or go to `/#staging`.
 Nothing needs to run on your laptop for the server to collect completed
 downloads. New arrivals are private drafts. A draft is not yet a catalog
-track or a native playlist member.
+track or a native playlist member. The Staging count includes tracks still
+preparing, drafts and errors. A dot on the mobile button means the inbox
+has items. The indicator refreshes when you return to the tab and once
+a minute while the library is visible.
 
 ## Review an arrival
 
@@ -12,11 +15,18 @@ track or a native playlist member.
    It ignores incomplete downloads and untracked files. A repeated file
    with identical bytes returns the same receipt. Keep reviewing during an
    upload. Cancel stops the remaining queue. Retry failed files without
-   resending successful ones. **Set aside** is reversible.
+   resending successful ones. **Set aside** is reversible. If an invalid
+   edit prevents saving, fix it or explicitly discard the unsaved edits
+   to set aside the last saved version.
 2. Listen to the working MP3. Check the mix, version, artist, title,
    release, year and filename. Choose a unique flat MP3 name. Source tags
    appear under the proposed values. Keep separate edits and remixes distinct.
-3. Check the Spotify suggestion against the version you have. **Link**
+3. Check the Spotify suggestion against the version you have. If you
+   started in **To find**, the hub can show that track first for 30 days
+   when it has an unambiguous transfer ID and the track is still in the
+   selected Spotify cache. The worker gets the search text. The hub keeps
+   the Spotify URI private. Starting a different search or choosing a
+   recent search drops the suggestion. **Link**
    associates a URI. Add each suggested playlist individually. You can
    also paste a track URL, mark a local release **Not on Spotify** or defer
    a match. [Sync Spotify](catalog.md#check-spotify-playlists) refreshes the
@@ -40,7 +50,8 @@ Shift-click a checkbox to select a range. With several tracks selected,
 use the open track to copy shared release fields, tags or playlist
 destinations to the other drafts. By default, existing field values stay
 intact. Use Option/Alt and the up or down arrow to move between tracks.
-Command/Ctrl-S saves drafts and Command/Ctrl-Enter opens review. Only
+On a phone, use the arrows beside **Refresh** to step through the filtered
+list. Command/Ctrl-S saves drafts and Command/Ctrl-Enter opens review. Only
 the approval button publishes changes.
 
 A compliant 320 kbps stereo MP3 at 44.1 or 48 kHz keeps its audio packets.
@@ -107,7 +118,8 @@ or remove staging membership when you finish. Select multiple tracks to
 file them together. Pending filing changes stay in this browser tab
 through refreshes when session storage is available. Review the updated
 destinations after a change on the other Mac. Approve or discard these
-edits before switching devices. Approval changes catalog membership and
+edits before switching devices. The preview warns when a track would be
+left in no playlist. Approval changes catalog membership and
 labels without removing audio. Repeat the
 assisted import and manually reconcile any native removals. The original
 playlist index is immutable. Approved membership changes live in versioned
