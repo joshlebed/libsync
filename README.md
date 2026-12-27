@@ -1,6 +1,6 @@
-# Lib-Sync
+# libsync
 
-Lib-Sync is a collection of tools for managing your music library across different platforms.
+libsync is a collection of tools for managing your music library across different platforms.
 
 ## Features
 
@@ -8,43 +8,24 @@ Lib-Sync is a collection of tools for managing your music library across differe
 - **Analyze**: Analyze your Rekordbox library for insights and statistics
 - **Identify**: Identify songs from recordings or YouTube sets using audio fingerprinting
 
-## Installation from PyPI
+## Installation from GitHub
 
-Please make sure you have Python 3.11 or newer (python --version).
-
-### Install lib-sync
+Use Python 3.11 or newer. Run the CLI directly with uv:
 
 ```bash
-# with uvx (recommended)
-uvx lib-sync
-
-# with pipx
-pipx install lib-sync
-
-# with pip
-python -m pip install lib-sync
+uvx --from git+https://github.com/joshlebed/libsync.git libsync --help
 ```
 
-### Upgrade lib-sync
+For a persistent install, choose one of these commands. Run it again to
+update the tool from the default branch.
 
 ```bash
-# with uv (recommended)
-uv tool upgrade lib-sync
-
-# with pipx
-pipx upgrade lib-sync
-
-# with pip
-python -m pip install --upgrade lib-sync
+uv tool install --force git+https://github.com/joshlebed/libsync.git
+pipx install --force git+https://github.com/joshlebed/libsync.git
+python -m pip install --upgrade git+https://github.com/joshlebed/libsync.git
 ```
 
-After installation, the `libsync` command will be available in your terminal.
-
-**Troubleshooting**: If `libsync` command is not found:
-
-- Make sure you're using Python 3.11 or higher
-- If your python is installed via uv (or in a virtual environment), try `python -m pip install --force-reinstall --user lib-sync`
-- try running `python -m pip install --upgrade pip wheel` first
+For development on a specific branch, follow [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ### Prerequisites
 
@@ -156,7 +137,7 @@ Results are written to `~/.libsync/data/shazam_experiment_results.jsonl` (struct
 
 ### Audio Analysis Scripts
 
-In addition to the CLI commands, lib-sync includes standalone scripts for analyzing audio recordings.
+In addition to the CLI commands, libsync includes standalone scripts for analyzing audio recordings.
 
 #### BPM Analysis
 
@@ -231,7 +212,7 @@ libsync -vv sync
 
 ## Manual Track Matching
 
-After running sync at least once, Lib-Sync creates a CSV file in `~/.libsync/data/` with your track mappings. You can manually improve the matches:
+After running sync at least once, libsync creates a CSV file in `~/.libsync/data/` with your track mappings. You can manually improve the matches:
 
 1. Open the generated CSV file in `~/.libsync/data/`
 2. To manually match a track:

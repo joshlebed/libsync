@@ -1075,7 +1075,7 @@ wheels = [
 ]
 
 [[package]]
-name = "lib-sync"
+name = "libsync"
 version = "0.2.2"
 source = { editable = "." }
 dependencies = [
