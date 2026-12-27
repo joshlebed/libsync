@@ -1,6 +1,7 @@
 """Exercise the owner gateway with synthetic peers, no external account or files."""
 
 import threading
+import time
 from contextlib import contextmanager
 from uuid import uuid4
 
@@ -26,12 +27,20 @@ class Fixture(Soulseek):
         self.search_id = str(uuid4())
         self.calls = []
         self.queue = []
+        self.position = 61
         self.data = {
             "id": self.search_id,
             "isComplete": True,
             "searchText": "Test Artist Test Track",
             "startedAt": "2026-01-01T10:30:00Z",
             "responses": [
+                dict(
+                    username="backlog",
+                    hasFreeUploadSlot=True,
+                    uploadSpeed=9620830,
+                    queueLength=3137,
+                    files=[audio("Backlog.mp3")],
+                ),
                 dict(
                     username="busy",
                     hasFreeUploadSlot=False,
@@ -43,12 +52,14 @@ class Fixture(Soulseek):
                     username="slow",
                     hasFreeUploadSlot=True,
                     uploadSpeed=555,
+                    queueLength=0,
                     files=[audio("Slow.mp3", 315), audio("Low.mp3", 314), audio("Lossless.flac")],
                 ),
                 dict(
                     username="fast peer",
                     hasFreeUploadSlot=True,
                     uploadSpeed=2000000,
+                    queueLength=0,
                     files=[
                         audio("Fast.mp3"),
                         audio("Fast.mp3"),
@@ -72,6 +83,9 @@ class Fixture(Soulseek):
             return self.data
         if path == "transfers/downloads":
             return [{"username": "fast peer", "directories": [{"files": self.queue}]}]
+        if path.endswith("/position"):
+            assert path == f"transfers/downloads/fast%20peer/{self.queue[0]['id']}/position"
+            return self.position
         if path == "transfers/downloads/fast%20peer":
             assert body == [{"filename": "share\\Fast.mp3", "size": 8400000}]
             self.queue.append(
@@ -135,7 +149,8 @@ def test_gateway_owner_and_selection(tmp_path):
         assert post("search", query="Test Artist Test Track").json()["id"] == sid
         assert post("search", query="another").status_code == 429
         rows = requests.get(root + "results/" + sid, headers=HEADERS).json()["files"]
-        assert len(rows) == 6
+        assert len(rows) == 7
+        assert rows[0]["free"] and rows[0]["queue"] == 3137
         assert post("download", id=sid, key=rows[-1]["key"]).status_code == 409
         assert post("download", id=sid, key="fake", filename="fake.mp3").status_code == 409
         assert not worker.queue
@@ -147,6 +162,72 @@ def test_gateway_owner_and_selection(tmp_path):
         assert post("cancel", id=transfer["id"]).ok and not worker.queue
         assert post("cancel", id=transfer["id"]).status_code == 409
     assert hub.state() == before
+
+
+def test_missing_queue_is_not_an_empty_queue():
+    worker = Fixture()
+    peer = worker.data["responses"][0]
+    del peer["queueLength"]
+    assert next(offers(worker.data))["queue"] is None
+    for value in (-1, "0", None, False):
+        peer["queueLength"] = value
+        assert next(offers(worker.data))["queue"] is None
+    peer["queueLength"] = 0
+    assert next(offers(worker.data))["queue"] == 0
+
+
+def test_queue_check_nonblocking_shared_and_throttled(monkeypatch):
+    worker = Fixture()
+    item = dict(
+        id=str(uuid4()),
+        filename="share\\Waiting.mp3",
+        size=1234,
+        state="Queued, Remotely",
+        requestedAt="2026-01-01T10:31:00Z",
+    )
+    worker.queue.append(item)
+    started, release = threading.Event(), threading.Event()
+    calls = []
+    request = worker.request
+
+    def slow(path, *args, **kwargs):
+        if path.endswith("/position"):
+            calls.append(path)
+            started.set()
+            assert release.wait(3)
+            if len(calls) == 2:
+                raise Problem(503, "Peer disconnected")
+        return request(path, *args, **kwargs)
+
+    monkeypatch.setattr(worker, "request", slow)
+
+    def current():
+        return worker.status()["downloads"][0]
+
+    def settled():
+        until = time.monotonic() + 2
+        while (row := current()).get("checking"):
+            assert time.monotonic() < until
+            time.sleep(0.01)
+        return row
+
+    assert current()["checking"]
+    assert started.wait(1)
+    assert current()["checking"] and len(calls) == 1
+    release.set()
+    assert settled()["queue"] == 61
+    assert current()["confirmed"] and len(calls) == 1
+    item["placeInQueue"] = 61
+    worker.positions.clear()  # simulate the next refresh interval
+    assert current()["checking"]
+    stale = settled()
+    assert stale["queue"] == 61 and not stale["confirmed"]
+    assert len(calls) == 2
+    for state in ("InProgress", "Queued, Locally", "Completed, Succeeded"):
+        item["state"] = state
+        assert current()["queue"] is None
+        assert not worker.positions and not worker.checking
+    assert len(calls) == 2
 
 
 def test_no_worker_or_peer_injection(tmp_path):

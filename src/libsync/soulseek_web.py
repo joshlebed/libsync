@@ -12,6 +12,8 @@ from uuid import UUID
 from libsync.hub import Problem
 
 AUDIO = {".mp3", ".flac", ".wav", ".aiff", ".aif", ".m4a", ".aac", ".ogg", ".opus", ".alac"}
+POSITION_INTERVAL = 60
+POSITION_CONCURRENCY = 2
 
 
 def identifier(value):
@@ -24,6 +26,10 @@ def remote_user(value):
     if not isinstance(value, str) or value in ("", ".", "..") or any(c in value for c in "/\\\0"):
         raise ValueError
     return quote(value, safe="")
+
+
+def queue_count(value):
+    return value if type(value) is int and value >= 0 else None
 
 
 def offers(search):
@@ -62,7 +68,7 @@ def offers(search):
                     "locked": field == "lockedFiles" or bool(file.get("isLocked")),
                     "free": bool(response.get("hasFreeUploadSlot")),
                     "speed": response.get("uploadSpeed") or 0,
-                    "queue": response.get("queueLength") or 0,
+                    "queue": queue_count(response.get("queueLength")),
                 }
 
 
@@ -71,6 +77,9 @@ class Soulseek:
         self.key = key
         self.lock = threading.Lock()
         self.last_search = None
+        self.position_lock = threading.Lock()
+        self.checking = set()
+        self.positions = {}
 
     def request(self, path, body=None, method=None):
         connection = http.client.HTTPConnection("soulseek", 5030, timeout=12)
@@ -100,11 +109,56 @@ class Soulseek:
     def status(self):
         state = self.request("application")["server"]
         history = sorted(self.request("searches"), key=lambda s: s["startedAt"], reverse=True)
+        downloads = self.transfers()
+        if state.get("isLoggedIn"):
+            self._refresh_positions(downloads)
         return {
             "online": bool(state.get("isLoggedIn")),
             "recent": [{"id": row["id"], "query": row["searchText"]} for row in history[:20]],
-            "downloads": self.transfers(),
+            "downloads": downloads,
         }
+
+    def _refresh_positions(self, downloads):
+        # slskd stores the last known position, but only asks the peer on demand.
+        # Share those slow requests across tabs without blocking the status response.
+        queued = {
+            row["id"]: row
+            for row in downloads
+            if row["state"] == "Queued, Remotely" and not row["finished"]
+        }
+        with self.position_lock:
+            for tid in self.positions.keys() - queued.keys():
+                del self.positions[tid]
+            now = time.monotonic()
+            for tid in sorted(queued, key=lambda key: self.positions.get(key, (0, None))[0]):
+                row = queued[tid]
+                due, position = self.positions.get(tid, (0, None))
+                if (
+                    due <= now
+                    and tid not in self.checking
+                    and len(self.checking) < POSITION_CONCURRENCY
+                ):
+                    self.checking.add(tid)
+                    threading.Thread(
+                        target=self._position, args=(tid, row["user"]), daemon=True
+                    ).start()
+                if position is not None:
+                    row["queue"] = position
+                row["checking"] = tid in self.checking or not due
+                row["confirmed"] = position is not None and due > now
+
+    def _position(self, tid, user):
+        position = None
+        try:
+            path = f"transfers/downloads/{remote_user(user)}/{identifier(tid)}/position"
+            position = queue_count(self.request(path))
+        except (Problem, ValueError):
+            # An offline peer or a cancelled transfer must not hide other transfers.
+            pass
+        finally:
+            with self.position_lock:
+                self.positions[tid] = (time.monotonic() + POSITION_INTERVAL, position)
+                self.checking.discard(tid)
 
     def search(self, query):
         if not isinstance(query, str) or not 2 <= len(query.strip()) <= 300:
@@ -150,7 +204,9 @@ class Soulseek:
                             "size": file["size"],
                             "bytes": file.get("bytesTransferred", 0),
                             "speed": file.get("averageSpeed", 0),
-                            "queue": file.get("placeInQueue"),
+                            "queue": queue_count(file.get("placeInQueue"))
+                            if file["state"] == "Queued, Remotely" and not file.get("endedAt")
+                            else None,
                             "state": file["state"],
                             "requested": file["requestedAt"],
                             "finished": bool(file.get("endedAt")),

@@ -6,6 +6,7 @@ function soulseekPanel() {
   const speed=n=>!n?'—':n>=1048576?(n/1048576).toFixed(1)+' MB/s':Math.ceil(n/1024)+' KB/s';
   const size=n=>(n/1048576).toFixed(1)+' MB';
   const duration=n=>n?Math.floor(n/60)+':'+String(n%60).padStart(2,'0'):'—';
+  const count=n=>n.toLocaleString('en-US');
   const note=text=>{ $('slNotice').textContent=text; $('slNotice').hidden=!text; };
   function detail(top, bottom, cls=''){
     const box=node('div',cls);
@@ -22,8 +23,9 @@ function soulseekPanel() {
   }
   function compare(a,b){
     const free=Number(b.free)-Number(a.free);
-    const by={slots:free,speed:b.speed-a.speed,bitrate:b.bitrate-a.bitrate,length:b.length-a.length};
-    return Number(a.locked)-Number(b.locked)||by[sort.value]||b.speed-a.speed||a.queue-b.queue||a.name.localeCompare(b.name);
+    const waiting=(a.queue??Infinity)-(b.queue??Infinity);
+    const by={queue:waiting||free,slots:free,speed:b.speed-a.speed,bitrate:b.bitrate-a.bitrate,length:b.length-a.length};
+    return Number(a.locked)-Number(b.locked)||by[sort.value]||b.speed-a.speed||waiting||a.name.localeCompare(b.name);
   }
   function matches(file,terms){
     const name=file.filename.toLowerCase();
@@ -35,17 +37,21 @@ function soulseekPanel() {
     });
   }
   function result(file){
-    const row=node('div','slRow');
+    const row=node('div','slRow slResult');
     const title=detail(file.name,file.user,'slFile');
     title.title=file.filename;
     const quality=detail(file.bitrate?file.bitrate+' kbps':'—',duration(file.length)+' · '+size(file.size));
-    const slot=detail(file.locked?'Locked':file.free?'Free slot':'Queue · '+file.queue,speed(file.speed),
-      file.locked?'slLocked':file.free?'slFree':'');
+    const upload=detail(speed(file.speed),'Upload speed','slSpeed');
+    const waiting=file.queue==null?'Queue unknown':count(file.queue)+' queued';
+    const slot=detail(file.free?'Free slot':'No free slot',waiting,'slSlot');
+    if(file.locked)slot.classList.add('slLocked');
+    else if(file.queue>0)slot.classList.add('slWaiting');
+    else if(file.free&&file.queue===0)slot.classList.add('slFree');
     const button=node('button','',file.locked?'Locked':'Download');
     button.disabled=file.locked;
     button.setAttribute('aria-label',button.textContent+' '+file.name+' from '+file.user);
     button.onclick=()=>act(button,'download',{id,key:file.key});
-    row.append(title,quality,slot,button);
+    row.append(title,quality,upload,slot,button);
     return row;
   }
   function transfer(file){
@@ -55,7 +61,13 @@ function soulseekPanel() {
     const progress=node('progress');
     progress.max=100;progress.value=pct;progress.setAttribute('aria-label','Download progress');
     title.append(progress);
-    row.append(title,detail(pct+'%',size(file.size)),detail(file.state.replace('Completed, ',''),file.queue?'Queue · '+file.queue:speed(file.speed)));
+    const queued=!file.finished&&file.state==='Queued, Remotely';
+    let state=detail(file.state.replace('Completed, ','').replace('InProgress','Downloading'),speed(file.speed));
+    if(queued){
+      const place=file.queue==null?'':(file.confirmed?'Position #':'Last #')+count(file.queue);
+      state=detail(place||'Queued',file.checking?'Checking position…':place?'Remote queue':'Position unknown','slWaiting');
+    }
+    row.append(title,detail(pct+'%',size(file.size)),state);
     if(!file.finished){
       const stop=node('button','','Cancel');
       stop.onclick=()=>act(stop,'cancel',{id:file.id});
@@ -70,8 +82,8 @@ function soulseekPanel() {
     $('slSummary').textContent=queue?downloads.length+' transfers on the server':
       !id&&!loading?'Search by artist and title':loading?'Searching… · '+received+' files reported':
         rows.length+' of '+files.length+' audio files';
-    $('slHint').textContent=queue?'Downloads stay on the server for review, separate from the library.':
-      'Filter with mp3, mbr:315 or -remix. Download only files you have permission to use.';
+    $('slHint').textContent=queue?'Positions update about once a minute when peers respond. Files stay on the server for review.':
+      'A free slot can still have a queue. Only download files you have permission to use.';
     const pos=list.scrollTop;
     list.replaceChildren(...rows.slice(0,limit).map(queue?transfer:result));
     if(!rows.length)list.append(node('div','spEmpty',queue?'No transfers yet.':
@@ -159,7 +171,7 @@ function soulseekPanel() {
   function open(text=''){
     if(dialog.open)return;
     query.value=text;files=[];downloads=[];id='';loading=false;
-    filter.value=defaults;sort.value='slots';
+    filter.value=defaults;sort.value='queue';
     $('slConnection').textContent='Checking server…';
     $('slConnection').classList.remove('online');
     dialog.showModal();
@@ -175,7 +187,7 @@ function soulseekPanel() {
   recent.onchange=()=>{if(recent.value){query.value=recent.selectedOptions[0].text;search(recent.value);}};
   filter.oninput=sort.onchange=()=>{limit=100;list.scrollTop=0;render();};
   filter.onkeydown=e=>{if(e.key==='Enter')e.preventDefault();};
-  $('slReset').onclick=()=>{filter.value=defaults;sort.value='slots';filter.oninput();};
+  $('slReset').onclick=()=>{filter.value=defaults;sort.value='queue';filter.oninput();};
   $('slDownloads').onclick=()=>change(true);
   $('slResults').onclick=()=>change(false);
   $('slRefresh').onclick=()=>change(queue);

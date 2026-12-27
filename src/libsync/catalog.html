@@ -316,7 +316,13 @@ textarea { resize:vertical }
     </div>
     <div class="slFilters">
       <label>Filter<input id="slFilter" aria-label="Filter files" value="mp3 minbitrate:315" autocomplete="off" spellcheck="false"></label>
-      <label>Sort by<select id="slSort"><option value="slots">Free slots, then speed</option><option value="speed">Upload speed</option><option value="bitrate">Bitrate</option><option value="length">Duration</option></select></label>
+      <label>Sort by<select id="slSort">
+        <option value="queue">Queue, slots, speed</option>
+        <option value="slots">Free slots, then speed</option>
+        <option value="speed">Upload speed</option>
+        <option value="bitrate">Bitrate</option>
+        <option value="length">Duration</option>
+      </select></label>
       <button type="button" id="slReset">Reset</button>
     </div>
   </form>

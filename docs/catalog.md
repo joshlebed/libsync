@@ -102,15 +102,25 @@ track name. This sends the displayed artist and title to the Soulseek network.
 The Spotify link still opens Spotify. Searches only return metadata. Select
 **Download** explicitly for a file you have permission to use.
 
-The first view shows MP3s at 315 kbps or higher. Among available results,
-free slots come first, then higher upload speeds. Locked results stay visible
-at the bottom. Edit the search to change what you send to peers. Edit the
+The first view shows MP3s at 315 kbps or higher. The default sort prefers
+the shortest advertised queue, then a free slot, then higher upload speed.
+Missing queue lengths follow known lengths. Locked results stay at the bottom.
+Choose **Free slots, then speed** to prioritize slots regardless of queue length.
+Peers report their slot availability and queue length separately at search
+time. A peer can report both a free slot and thousands of queued files.
+
+Edit the search to change what you send to peers. Edit the
 filter to narrow the current results locally, using terms such as `mp3`,
 `mbr:315` or `-remix`. Clear the filter to see other audio formats.
 
 Use **Soulseek** in the sidebar or open `/#soulseek` for a manual search.
-**Recent searches** and **Downloads** are shared across browsers. Closing
-the window leaves the transfer running. Completed files stay in the server
+**Recent searches** and **Downloads** are shared across browsers. For a
+remotely queued transfer, **Downloads** asks the peer for your position.
+Browsers share the check, which repeats about once a minute while viewing
+downloads. **Last #** marks a saved position awaiting confirmation or a
+missed reply. The peer can start a transfer without providing a position.
+
+Closing the window leaves the transfer running. Completed files stay in the server
 inbox for manual review. Downloading does not add files to the catalog,
 update Spotify or modify the native library. Keep the dedicated account
 signed out of desktop clients while the server is running.
