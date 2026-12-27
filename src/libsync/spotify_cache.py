@@ -8,6 +8,7 @@ from collections import Counter
 from contextlib import contextmanager
 
 from libsync import spotify_read as api
+from libsync.exchange import library_index
 from libsync.hub import Problem
 from libsync.spotify_compare import compare, playlist_links
 
@@ -24,9 +25,8 @@ class Spotify:
         self.client_id = client_id
         self.redirect = f"https://{host}/spotify/callback"
         index = hub.root / "catalog.json"
-        self.links, self.issues = playlist_links(
-            json.loads(index.read_bytes()) if index.exists() else {}
-        )
+        self.imported = json.loads(index.read_bytes()) if index.exists() else {}
+        self.links, self.issues = playlist_links(self.imported)
         with hub._db() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS spotify_control
                 (hub TEXT PRIMARY KEY, payload TEXT NOT NULL)""")
@@ -191,9 +191,22 @@ class Spotify:
             result.update(lists=lists, issues=self.issues, rows=[])
             if cache:
                 revision = self.hub.state()
+                # Keep original mapping identities when another folder gains the same leaf name.
+                index = library_index(revision, self.imported)
+                members = {
+                    tuple(p.get("parts") or [p["path"]]): set(p["ids"]) for p in index["playlists"]
+                }
+                links = {
+                    pid: (parts, members.get(tuple(parts), set()))
+                    for pid, (parts, _) in self.links.items()
+                }
                 result.update(
                     revision=revision["revision"],
-                    rows=compare(revision["tracks"], self.links, cache),
+                    rows=compare(
+                        revision["tracks"],
+                        links,
+                        cache,
+                    ),
                 )
         return result
 

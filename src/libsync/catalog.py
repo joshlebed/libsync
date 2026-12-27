@@ -13,11 +13,16 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
 
+from libsync import stage_routes
+from libsync.cleanup import Cleanup
+from libsync.exchange import library_index
 from libsync.hub import Hub, Problem, _Handler, _unique
 from libsync.media import TYPES, metadata
+from libsync.prep import Prep
 from libsync.shell import bundle
 from libsync.soulseek_web import Soulseek
 from libsync.spotify_cache import Spotify
+from libsync.staging import Staging
 
 # Keep source paths, mapping notes and analysis data out of the browser response.
 ATTRIBUTES = {
@@ -50,6 +55,10 @@ FIELDS = {
     "bpm",
     "rekordbox_id",
     "spotify",
+    "admitted",
+    "receipt",
+    "prep",
+    "batch",
 }
 
 
@@ -103,6 +112,7 @@ def display_tracks(state):
 
 def display_catalog(state, sidecar):
     """One presentation format for both the authenticated API and local backups."""
+    sidecar = library_index(state, sidecar)
     return {
         "revision": state["revision"],
         "tracks": display_tracks(state),
@@ -222,6 +232,30 @@ class Catalog(_Handler):
             self.headers.get("Authorization", "").encode(), self.server.authorization
         ):
             raise Problem(401, "Authentication required")
+        if self.path == "/prep/cleanup" and self.command == "POST":
+            size = self._length()
+            if size > 4096:
+                raise ValueError
+            return self._json(
+                self.server.cleanup.request(
+                    json.loads(self.rfile.read(size), object_pairs_hook=_unique)
+                )
+            )
+        if self.path == "/prep":
+            if self.command == "GET":
+                return self._json(
+                    {**self.server.prep.status(), "cleanup": self.server.cleanup.status()}
+                )
+            if self.command == "POST":
+                size = self._length()
+                if size > 16 * 1024**2:
+                    raise Problem(413, "Prep batch too large")
+                return self._json(
+                    self.server.prep.apply(
+                        json.loads(self.rfile.read(size), object_pairs_hook=_unique)
+                    )
+                )
+            raise Problem(404, "Unknown action")
         if self.path == "/ui" and self.command == "GET":
             self._shell()
             return
@@ -288,6 +322,8 @@ def serve(hub, token, address=("127.0.0.1", 0)):
         raise ValueError
     server = ThreadingHTTPServer(address, Catalog)
     server.hub = hub
+    server.prep = Prep(hub)
+    server.cleanup = Cleanup(hub)
     server.authorization = f"Bearer {token}".encode()
     server.index = None
     server.index_lock = threading.Lock()
@@ -309,6 +345,8 @@ class Browser(Catalog):
             self.command == "POST" and self.headers.get_all("Origin") != [origin]
         ):
             raise Problem(403, "Use the library origin")
+        if self.path.startswith("/stage/"):
+            return stage_routes.dispatch(self)
         if self.path.startswith("/spotify/"):
             return self._spotify()
         if self.path.startswith("/soulseek/"):
@@ -374,7 +412,13 @@ class Browser(Catalog):
             )
             return
         if self.command == "GET" and path in ("/spotify/status", "/spotify/results"):
-            self._json(client.status(results=path.endswith("/results")))
+            result = client.status(results=path.endswith("/results"))
+            if result.get("rows"):
+                staged = self.server.staging.matches()
+                for row in result["rows"]:
+                    if row["uri"] in staged:
+                        row["staged"] = staged[row["uri"]]
+            self._json(result)
             return
         if self.command != "POST" or self.headers.get_all("X-libsync") != ["1"]:
             raise Problem(403, "Start from the library.")
@@ -409,6 +453,7 @@ def browser_server(hub, host, owner, address=("127.0.0.1", 0), *, spotify_id="",
     server.hub = hub
     server.spotify = Spotify(hub, host, spotify_id)
     server.soulseek = soulseek
+    server.staging = Staging(hub)
     server.host = host
     server.owner = owner
     server.index = None
@@ -431,6 +476,12 @@ if __name__ == "__main__":
             ) as site:
                 threading.Thread(
                     target=site.spotify.cleanup, args=(threading.Event(),), daemon=True
+                ).start()
+                inbox = os.getenv("LIBSYNC_INBOX")
+                threading.Thread(
+                    target=site.staging.run,
+                    args=(threading.Event(), site.soulseek, Path(inbox) if inbox else None),
+                    daemon=True,
                 ).start()
                 threading.Thread(target=site.serve_forever, daemon=True).start()
                 api.serve_forever()

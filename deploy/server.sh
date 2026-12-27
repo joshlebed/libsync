@@ -23,6 +23,10 @@ compose() {
     docker compose -p libsync --env-file "$store/.env" -f deploy/compose.yaml "$@"
 }
 compose config -q
+if [ -f "$store/soulseek/api-key" ]; then
+    test ! -L "$store/data/intake"
+    mkdir -m 700 -p "$store/data/intake"
+fi
 compose up --build -d --wait
 compose exec -T hub python -B - <<'PY'
 import json

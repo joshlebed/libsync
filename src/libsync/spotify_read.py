@@ -157,12 +157,18 @@ def compact(entry):
     uri = item.get("uri", "")
     if not re.fullmatch(r"spotify:track:[A-Za-z0-9]{22}", uri):
         return {"skip": "Unavailable"}
-    return dict(
+    result = dict(
         uri=uri,
         title=item.get("name") or "Unknown track",
         artist=", ".join(a["name"] for a in item.get("artists", []) if a.get("name")),
         explicit=bool(item.get("explicit")),
     )
+    if type(item.get("duration_ms")) is int:
+        result["durationMs"] = item["duration_ms"]
+    external = item.get("external_ids")
+    if isinstance(external, dict) and isinstance(external.get("isrc"), str):
+        result["isrc"] = external["isrc"]
+    return result
 
 
 class Reader:

@@ -1,0 +1,139 @@
+# Staging and Rekordbox prep
+
+Open **Staging** in the [private library](catalog.md) or go to `/#staging`.
+Nothing needs to run on your laptop for the server to collect completed
+downloads. New arrivals are private drafts. A draft is not yet a catalog
+track or a native playlist member.
+
+## Review an arrival
+
+1. Add your own audio, a folder of audio files, or an album ZIP. The server
+   also checks successful, complete transfers in the configured inbox.
+   It ignores incomplete downloads and untracked files. A repeated file
+   with identical bytes returns the same receipt. **Set aside** is reversible.
+2. Listen to the working MP3. Check the mix, version, artist, title,
+   release, year and filename. Choose a unique flat MP3 name. Source tags
+   appear under the proposed values. Keep separate edits and remixes distinct.
+3. Check the Spotify suggestion against the version you have. **Link**
+   associates a URI. Add each suggested playlist individually. You can
+   also paste a track URL, mark a local release **Not on Spotify** or defer
+   a match. [Sync Spotify](catalog.md#check-spotify-playlists) refreshes the
+   central cache. Linking never writes to Spotify.
+4. Review the front cover, choose your own image, or explicitly search
+   [MusicBrainz](https://musicbrainz.org/doc/MusicBrainz_API/Search/RecordingSearch).
+   Search sends the current artist and title. **Fetch cover** requests one
+   release from the [Cover Art Archive](https://musicbrainz.org/doc/Cover_Art_Archive/API).
+   Check the edition. A release may have no cover. These operations only
+   update a draft. Save before leaving the page or switching devices.
+5. Select arrivals with the checkboxes. **Review batch** shows the proposed
+   changes, including the cleanup request. **Approve batch** publishes one
+   catalog revision. Stale drafts and approvals require another review.
+   Verify the new entries in **import / new batch** under Library.
+
+A compliant 320 kbps stereo MP3 at 44.1 or 48 kHz keeps its audio packets.
+Other supported audio is encoded to 320 kbps stereo at 44.1 kHz. This
+cannot restore quality lost in earlier encoding. A pre-existing sibling
+MP3 in the worker inbox can be reused if its encoded audio matches a fresh
+conversion. Intake checks duration and decoding, and verifies the ID3
+values, cover changes and encoded audio digest after tagging. Libsync tags
+and ratings are catalog fields. Comments are also offered through XML.
+No native My Tag assignment is inferred.
+
+Use raw audio up to 1 GiB and three hours per file. ZIP uploads are limited
+to 2 GiB compressed and expanded, 500 members and 100 tracks. A ZIP may
+contain a cover named cover, front, folder or album beside the tracks.
+Folder selection sends audio only. A failed ZIP may have staged earlier
+entries. Retry the archive or the missing files. Identical bytes deduplicate.
+Approval is limited to 100 tracks per batch.
+
+## Assisted import
+
+1. Start the updated [laptop helper](catalog.md#laptop) and open **Rekordbox
+   prep** in the [Sync desk](http://127.0.0.1:8789/rekordbox). Select
+   **Prepare on this Mac** if no Mac owns prep. Back up your native
+   library with its analysis before changing it.
+2. Export a fresh collection XML in Rekordbox. Choose it on the local
+   page. The full XML stays private on this Mac. Check the reported
+   additions, missing entries, changed fields and playlist changes.
+3. Select approved tracks and **Preview import**. Review every local
+   download and tag sync, including any other approved arrivals. If an
+   unrelated change needs a decision, resolve it in the normal Sync desk
+   first. **Sync & prepare import** verifies the MP3s and saves a batch
+   directory under the workspace's `rekordbox` directory.
+4. **Show in Finder** and use one import route. Point Rekordbox's XML
+   browser to `libsync.xml` for playlist hierarchy and handed-off marks.
+   Alternatively import each numbered M3U8 as a temporary playlist and
+   add its tracks to the destination shown in the manifest. Verify existing
+   memberships. Extra native memberships are flagged for manual review.
+   Never apply the batch twice against an old export.
+5. Export a new collection XML **from Rekordbox**. Inspect it and
+   **Publish verified matches**. Review any conflicts independently.
+   Libsync checks the local MP3 bytes, location, unique native ID, title,
+   artist and requested playlist memberships, including relative order
+   among the managed tracks. It saves a local XML checkpoint and shares
+   the verified tracks' observations, marks and grid segments with the hub.
+   An import package does not count as a native receipt.
+
+Rekordbox itself handles the native import, analysis, cueing and USB
+export. Libsync never opens the native database. A new review against a
+fresh export skips existing memberships. If a step is interrupted, export
+and inspect the collection again before retrying.
+
+## Filing and handoff
+
+Use **Staging → Rekordbox prep** on the hub to review the last native
+receipt, add destinations, accept extra native memberships individually,
+or remove staging membership when you finish. Review and approve filing
+before refreshing. Filing edits stay in the page until approved. They
+change catalog membership and labels without removing audio. Repeat the
+assisted import and manually reconcile any native removals. The original
+playlist index is immutable. Approved membership changes live in versioned
+track records and follow the portable catalog backup.
+
+Keep one Mac active. Before **Offer handoff**, bring USB edits back to
+Rekordbox, make a full native backup and verify all previously published
+tracks from one fresh export. The recipient backs up their own library,
+checks local edits, syncs and inspects an export before accepting. A new
+track can carry observed cues and tempo in its XML. Verify again on the
+receiving Mac. Existing tracks with different cues or grids require
+manual reconciliation. Confirm native-only data before accepting.
+Only the sender can cancel a pending handoff. No timeout transfers control.
+This coordination covers admitted tracks. A full library transfer, My Tag,
+analysis locks and waveforms still require Rekordbox's native tools.
+
+After filing and verifying the current revision, review readiness per
+track on the active Mac. Check metadata, versions, beat alignment, cues,
+loops, offline playback and player compatibility. The sign-off is revision
+specific. Review D–H hot cues for players that expose only A–C. A signed-off
+track still needs a real USB export and a test on each target player.
+
+## Lossless cleanup and recovery
+
+The separate cleanup worker runs with the server download overlay. It can
+write only intake and completed downloads within the store. The library
+gateway sees completed downloads read-only. A WAV or FLAC marked for
+cleanup is retained until you confirm **Review permanent removal** on the
+active Mac after verifying a fresh export. The Mac checks the working MP3
+and local recovery blob. The worker rechecks the approval, receipt, catalog
+revision, hub MP3 and original bytes. A changed file or stale request blocks
+cleanup. Refresh for the outcome. Never infer cleanup from an import alone.
+
+A server download has two eligible copies, the inbox file and private
+intake copy. For browser uploads only the intake copy can be removed. The
+browser cannot delete your own local files or a ZIP. A removed lossless
+master cannot be reconstructed by undoing a revision.
+
+Preserve the hub database, including intake receipts, prep history and
+cleanup jobs, alongside the entire private data and worker directories.
+Portable catalog archives recover approved tracks, their metadata and
+playlists. They exclude pending intake, device coordination and working
+originals. Keep native backups and XML checkpoints separately. Do not
+point a restored hub at a live worker inbox during recovery tests.
+
+## Test without a real library
+
+Install FFmpeg with libmp3lame. Run `make check`. The staging, exchange
+and native integration tests use generated tones, private temporary
+directories, and simulated XML. Set the browser and PostgreSQL variables
+from the disposable library workflow to run both browser journeys. These
+tests never launch Rekordbox, modify a real profile or certify a USB.

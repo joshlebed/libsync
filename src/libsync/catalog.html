@@ -109,6 +109,7 @@ textarea { resize:vertical }
 <link rel="stylesheet" href="/studio.css">
 <link rel="stylesheet" href="/spotify.css">
 <link rel="stylesheet" href="/soulseek.css">
+<link rel="stylesheet" href="/staging.css">
 <header>
   <div class="brand line"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4"/></svg><h1>libsync</h1></div>
   <button id="back" title="Previous view (Alt + Left)" aria-label="Previous view" disabled>‹</button><button id="forward" title="Next view (Alt + Right)" aria-label="Next view" disabled>›</button>
@@ -116,6 +117,7 @@ textarea { resize:vertical }
   <small id="revision" class="push"></small>
   <span id="connection" aria-live="polite" title="Checking the library connection">Connecting</span>
   <button id="syncDesk" title="Review laptop changes" hidden>Sync</button>
+  <button id="intakeMobile" hidden>Staging</button>
   <button id="spMobile" hidden>Spotify</button>
   <button id="history">History</button><button id="help" aria-label="Keyboard shortcuts">?</button>
 </header>
@@ -123,6 +125,7 @@ textarea { resize:vertical }
 <main>
   <aside aria-label="Browse">
     <div class="over">Collection</div><div id="views"></div>
+    <button id="intakeOpen" hidden>Staging <small id="intakeCount">↗</small></button>
     <button id="spOpen" hidden>Spotify <small>↗</small></button>
     <button id="slOpen" hidden>Soulseek <small>↗</small></button>
     <div id="lists"></div>
@@ -301,7 +304,7 @@ textarea { resize:vertical }
 </dialog>
 <dialog id="slDialog" aria-labelledby="slTitle">
   <div class="slTop">
-    <h2 id="slTitle">Soulseek</h2><span id="slConnection">Checking server…</span>
+    <h2 id="slTitle">Soulseek</h2><button id="intakeDownloads">Staging</button><span id="slConnection">Checking server…</span>
     <button id="slClose" class="push" aria-label="Close Soulseek">×</button>
   </div>
   <div class="slTabs" role="group" aria-label="Soulseek views">
@@ -331,6 +334,40 @@ textarea { resize:vertical }
   <div id="slList" tabindex="0" aria-label="Soulseek files"></div>
   <div class="slFooter"><small id="slHint"></small><button id="slRefresh" class="push">Refresh</button></div>
 </dialog>
+<dialog id="intake" aria-labelledby="intakeTitle">
+  <div class="stBar">
+    <h2 id="intakeTitle">Staging</h2>
+    <button id="stInbox" aria-pressed="true">Inbox</button>
+    <button id="stAdmitted" aria-pressed="false">Rekordbox prep</button>
+    <button id="stHidden" aria-pressed="false">Set aside</button>
+    <button id="stClose" class="push" aria-label="Close staging">×</button>
+  </div>
+  <div id="stDrop" class="stBar">
+    <div><b>Drop audio or a ZIP here</b><div class="sub">Server downloads arrive automatically. Originals stay intact during review.</div></div>
+    <input id="stFiles" type="file" multiple hidden>
+    <input id="stFolder" type="file" webkitdirectory multiple hidden>
+    <button id="stBrowse" class="push">Add files</button>
+    <button id="stBrowseFolder">Folder</button>
+  </div>
+  <div id="stAlert" role="status" hidden></div>
+  <div id="stBody">
+    <div id="stLeft">
+      <div class="stBar"><input id="stSearch" type="search" placeholder="Filter by song or source…" aria-label="Filter staging"><button id="stRefresh">Refresh</button></div>
+      <div id="stRows"></div>
+    </div>
+    <div id="stInspect"></div>
+  </div>
+  <div id="stPreview" hidden></div>
+  <div class="stBar" id="stActions">
+    <button id="stAll">Select visible</button>
+    <span id="stSelection" class="sub"></span>
+    <button id="stSave" class="push">Save draft</button>
+    <button id="stReview" class="primary">Review batch</button>
+    <button id="stReturn" hidden>Back to drafts</button>
+    <button id="stCommit" class="primary push" hidden>Approve batch</button>
+  </div>
+</dialog>
+<script src="/staging.js"></script>
 <script src="/soulseek.js"></script>
 <script src="/spotify.js"></script>
 <script src="/tree.js"></script>
@@ -711,7 +748,7 @@ $('history').onclick = async () => {
 };
 const studio=taggingStudio();
 const soulseek=central&&document.documentElement.hasAttribute('data-soulseek')?soulseekPanel():null;
-if(central)spotifyPanel();
+if(central){spotifyPanel();stagingPanel();}
 startLibrary();
 </script>
 </html>

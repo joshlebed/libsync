@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>libsync · Rekordbox prep</title>
+<style>
+:root { color-scheme:dark; --base:#111216; --panel:#181a20; --line:#30323d; --ink:#f4f4fa; --dim:#adb0c2; --accent:#bcb2ff; --mint:#82debf }
+* { box-sizing:border-box }
+[hidden] { display:none!important }
+body { margin:0; background:var(--base); color:var(--ink); font:14px/1.48 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif; font-variant-numeric:tabular-nums }
+header { border-bottom:1px solid var(--line); background:var(--panel) }
+main,header>div { max-width:1000px; margin:auto; padding:16px 24px }
+.line { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+.push { margin-left:auto }
+h1,h2,h3,p { margin:0; overflow-wrap:anywhere }
+h1 { font-size:18px; letter-spacing:-.04em }
+h2 { font-size:16px; margin:0 0 5px }
+h3 { font-size:14px }
+b,.good { color:var(--mint) }
+a { color:var(--accent) }
+p,small { color:var(--dim); margin:4px 0 }
+button,input { font:inherit; cursor:pointer }
+button { border-radius:7px; background:#252832; border:1px solid #3e4250; padding:6px 11px; font-weight:550; color:var(--ink) }
+button.main { background:var(--accent); color:#19182b; border-color:transparent }
+button:disabled { opacity:.5; cursor:default }
+button:hover:enabled { filter:brightness(1.15) }
+section { padding:18px; background:var(--panel); border-radius:10px; margin:0 0 16px; border:1px solid var(--line) }
+article { padding:12px 0; border-top:1px solid var(--line); margin-top:12px }
+label { display:flex; gap:8px; align-items:center; color:var(--ink); margin:7px 0; overflow-wrap:anywhere }
+label input { width:16px; height:16px; flex-shrink:0; accent-color:var(--accent) }
+#alert { position:sticky; top:0; background:var(--base); padding:10px 0; overflow-wrap:anywhere; z-index:1 }
+#alert:empty { display:none }
+.bad { color:#ffaf9b }
+section .line { margin-top:12px }
+#device { color:var(--accent) }
+summary { cursor:pointer; color:var(--accent) }
+@media(max-width:600px) { main,header>div { padding:12px } section { padding:12px } }
+</style>
+<header><div class="line"><h1>Rekordbox prep</h1><span id="device"></span>
+  <a href="/" class="push">Sync desk</a><button id="refresh">Refresh</button></div></header>
+<main>
+  <div id="alert" role="status"></div>
+  <section><h2 id="owner">Connecting to the hub…</h2><p id="revision"></p><div id="ownership"></div></section>
+  <section>
+    <h2>1 · Inspect a fresh collection export</h2>
+    <p>In Rekordbox, export your collection in XML format. Choose that file here before preparing a batch, then repeat after import or any prep edits. Your full XML stays on this Mac.</p>
+    <div class="line"><input type="file" accept=".xml" id="xml" hidden><button id="choose">Choose Rekordbox XML</button><small id="baseline"></small></div>
+    <div id="report"></div>
+  </section>
+  <section><h2>2 · Prepare on this Mac</h2>
+    <p>Assisted import · Preview downloads and playlist additions. The helper prepares files for you to import in Rekordbox.</p>
+    <div id="tracks"></div><div class="line"><button class="main" id="preview">Preview import</button><small id="count"></small></div>
+    <div id="plan"></div>
+  </section>
+  <section><h2>3 · Check the set</h2>
+    <p>After cueing and filing, sync your changes and verify the export again. Sign off each track above. Check the first and last downbeat and listen offline.</p>
+    <p>For a spare USB, use Rekordbox Export mode. Verify the original Device Library, playlist order, artwork, waveforms, loops and memory cues on both players. Check hot cues A–C on the CDJ-2000NXS and A–H on the CDJ-3000.</p>
+    <p>Ready here means signed off against this revision. USB export and physical player tests are separate.</p>
+  </section>
+  <section><h2>Handoff</h2>
+    <p>Save a full native backup with analysis and bring back USB edits before switching. This transfers verified prep for staged tracks. Use Rekordbox backup and restore for native-only data, My Tag, locks and waveforms.</p>
+    <label><input id="native" type="checkbox">I saved a backup and checked native-only data and any independent edits.</label>
+    <div id="handoff" class="line"></div>
+  </section>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),picked=new Set();
+let state={},busy=false,observation;
+function el(tag,value,cls){const e=document.createElement(tag);if(value)e.textContent=value;if(cls)e.className=cls;return e;}
+function note(value,error=false){$('alert').className=error?'bad':'good';$('alert').textContent=value;}
+function line(...children){const l=el('div',null,'line');l.append(...children);return l;}
+function action(label,fn,main=false){
+  const button=el('button',label,main?'main':'');button.onclick=()=>run(fn);return button;
+}
+function checkbox(value,checked,fn){
+  const box=el('input');box.type='checkbox';box.checked=checked;box.onchange=()=>fn(box.checked);
+  const label=el('label');label.append(box,value);return label;
+}
+async function run(fn){
+  if(busy)return;busy=true;note('Checking…');
+  document.querySelector('main').inert=true;
+  try{await fn();if($('alert').textContent==='Checking…')note('');}
+  catch(error){note(error.message,true);}
+  finally{busy=false;document.querySelector('main').inert=false;}
+}
+async function api(name,params={},xml){
+  const {revision,hub,generation}=state;
+  const res=await fetch('/api/rekordbox'+(xml?'/export':''),{method:'POST',headers:{
+    'X-libsync':'1','Content-Type':xml?'application/xml':'application/json'
+  },body:xml||JSON.stringify({action:name,revision,hub,generation,...params})});
+  const data=await res.json();
+  if(!res.ok)throw Error(data.error||'Review the active Mac and retry.');
+  return data;
+}
+const paths=items=>items.map(p=>p.join(' / ')).join(', ');
+function selection(){
+  $('count').textContent=picked.size+' selected';
+  $('preview').disabled=!picked.size||!state.baseline||!(state.device===state.active||state.offered&&state.device!==state.offered);
+}
+async function change(name,params){
+  await api(name,params);$('native').checked=false;await refresh();note('Saved · '+state.device);
+}
+function checklist(item,article){
+  const list=el('details'),values={};
+  list.append(el('summary','Review readiness'));
+  const fields={metadata:'Metadata, art, tags and destinations checked or waived',
+    spotify:'Spotify match checked or deliberately skipped',grid:'Downbeat and beat grid checked',
+    marks:'Cues, loops and locks checked or not needed',listen:'Auditioned offline on this Mac',
+    players:'Checked essential cues for the older player'};
+  for(const [k,v] of Object.entries(fields))list.append(checkbox(v,false,on=>values[k]=on));
+  list.append(action('Sign off for this revision',()=>{
+    if(!Object.keys(fields).every(k=>values[k]))throw Error('Review every item before signing off.');
+    return change('check',{uid:item.uid,checks:values});
+  }));
+  article.append(list);
+}
+async function refresh(keep=false){
+  state=await api('status');
+  const mine=state.active===state.device;
+  $('device').textContent=state.device;
+  $('owner').textContent=state.active?'Preparing on '+state.active:state.offered?'Handoff offered by '+state.offered:'Choose the active Mac';
+  $('revision').textContent='Server revision '+state.revision+' · '+(state.synced?'Local catalog current':'Sync required')+' · '+state.entries.filter(e=>e.ready).length+' ready here';
+  $('baseline').textContent=state.baseline?'Inspected · '+state.baseline.slice(0,12):'No export selected';
+  const controls=$('ownership'),handoff=$('handoff');
+  controls.replaceChildren();handoff.replaceChildren();
+  if(!state.active&&!state.offered)controls.append(line(action('Prepare on this Mac',()=>change('claim'),true)));
+  if(mine){
+    if(!state.entries.some(e=>e.source))controls.append(line(action('Release this Mac',()=>change('release'))));
+    else handoff.append(action('Offer handoff',()=>{
+      if(!$('native').checked)throw Error('Check the native backup before offering a handoff.');
+      return change('offer',{nativeChecked:true});
+    }));
+  }else if(state.offered===state.device)handoff.append(action('Cancel handoff',()=>change('cancel')));
+  else handoff.append(el('p',state.offered?'Verify your native export above to accept.':'Offer a handoff from the active Mac first.'));
+  const tracks=$('tracks');tracks.replaceChildren();picked.clear();
+  if(!keep){$('report').replaceChildren();$('plan').replaceChildren();observation=null;}
+  if(!state.entries.length)tracks.append(el('p','No approved arrivals yet. Review a batch in Staging first.'));
+  for(const e of state.entries){
+    const article=el('article');
+    if(!e.verified)picked.add(e.uid);
+    article.append(checkbox(e.name,picked.has(e.uid),yes=>{yes?picked.add(e.uid):picked.delete(e.uid);$('plan').replaceChildren();selection();}),
+      el('p',[e.local?'Synced':'Server only',e.native?'Native #'+e.native:'Unverified',e.verified?'Verified':'Needs readback',
+        e.prep==='filed'?'Filed':'Staging',e.ready?'Ready here':'Prep open'].join(' · '),e.ready?'good':''),
+      el('p',paths(e.playlists)||'Collection only'));
+    if(e.native)article.append(el('p',e.segments+' tempo segments · '+e.marks+' marks · '+new Date(e.at).toLocaleString()));
+    if(e.late.length)article.append(el('p','Hot cues '+e.late.join(', ')+' need a fallback on the 2000NXS.','bad'));
+    if(e.canCheck&&!e.ready)checklist(e,article);
+    if(e.cleanup&&e.cleanup!=='keep'){
+      const scope=e.fromServer?'server download and intake copy':'server intake copy only';
+      article.append(el('p','Lossless cleanup · '+e.cleanup+' · '+e.sourceName+' · '+scope));
+      if(e.removable&&['after-verification','blocked'].includes(e.cleanup)){
+        article.append(line(action('Review permanent removal',()=>{
+          if(confirm('Permanently delete '+e.sourceName+' ('+scope+')? The MP3 remains. Lossless audio cannot be recovered from it.'))
+            return change('cleanup',{uid:e.uid,confirmed:true});
+        })));
+      }
+    }
+    tracks.append(article);
+  }
+  selection();
+}
+async function inspect(file){
+  observation=await api('inspect',{},file);
+  await refresh(true);$('plan').replaceChildren();
+  const r=$('report'),o=observation;
+  r.replaceChildren(el('p',o.total+' native tracks · '+o.playlists+' playlists · '+o.valid.length+' verified matches'));
+  if(o.diff){
+    const d=o.diff;
+    r.append(el('p',d.added.length+' added · '+d.missing.length+' missing · '+d.changed.length+' changed · '+d.playlists.length+' changed playlists'));
+    const details=el('details');details.append(el('summary','Review native changes'));
+    for(const item of d.changed)details.append(el('p','#'+item.id+' · '+item.fields.join(', ')));
+    for(const p of d.playlists)details.append(el('p',p.join(' / ')));
+    if(d.missing.length)details.append(el('p','Missing IDs · '+d.missing.join(', '),'bad'));
+    if(d.added.length)details.append(el('p','Added IDs · '+d.added.join(', ')));
+    r.append(details);
+  }
+  for(const item of Object.values(o.tracks)){
+    const row=el('article');
+    row.append(el('h3',item.name),el('p',item.issues.join(' · ')||'Matches native #'+item.id,item.issues.length?'bad':'good'),
+      el('p',item.marks+' marks · '+item.loops+' loops · '+item.segments+' tempo segments'+(item.changed?' · Cue or grid edits detected':'')),
+      el('p',paths(item.playlists)));
+    if(item.late.length)row.append(el('p','Check cues '+item.late.join(', ')+' on older players.','bad'));
+    r.append(row);
+  }
+  const incoming=state.offered&&state.offered!==state.device;
+  if(o.valid.length&&state.synced&&(state.active===state.device||incoming)){
+    r.append(line(action(incoming?'Verify and accept handoff':'Publish verified matches',()=>{
+      if(incoming&&!$('native').checked)throw Error('Check your backup and native-only data below.');
+      return change(incoming?'accept':'verify',{token:o.token,nativeChecked:$('native').checked});
+    },true)));
+  }
+}
+async function preview(){
+  note('Checking local files and the hub…');
+  const plan=await api('plan',{ids:[...picked]}),box=$('plan');
+  box.replaceChildren(el('article'),el('h2','Review sync and import'));
+  for(const row of plan.changes)box.append(el('p',row.name+' · '+row.detail));
+  for(const item of plan.items){
+    const row=el('article');row.append(el('h3',item.path),el('p',item.new?'New native entry':'Already in collection'));
+    if(item.add.length)row.append(el('p','Add to '+paths(item.add)));
+    if(item.review.length)row.append(el('p','Extra native memberships to review · '+paths(item.review),'bad'));
+    if(item.markers)row.append(el('p','Includes handed-off tempo and cue data in XML.'));
+    box.append(row);
+  }
+  box.append(line(action('Sync & prepare import',async()=>{
+    note('Verifying copies and preparing your batch…');
+    const result=await api('prepare',{token:plan.token});await refresh();
+    box.replaceChildren(el('article'),el('h2','Assisted import'),el('p',result.directory));
+    if(!result.new.length&&!result.playlists.length)box.append(el('p','No additions needed.','good'));
+    else box.append(el('p','Choose one route. Import libsync.xml through the Rekordbox XML browser for hierarchy and cue data, or import each M3U8 as a temporary playlist and move its contents to the named destination. Avoid importing the same batch twice.'));
+    for(const list of result.playlists)box.append(el('p',list.file+' → '+list.parts.join(' / ')+' · '+list.ids.length+' tracks'));
+    for(const item of result.manual_removal_review)box.append(el('p','Review extra membership · '+result.tracks[item.track].name+' · '+item.playlist.join(' / '),'bad'));
+    box.append(line(action('Show in Finder',()=>api('reveal'))),el('p','Export a fresh native XML after importing and verify it above.'));
+    box.scrollIntoView({block:'nearest'});note('Batch prepared. Native changes still need verification.');
+  },true)));
+  box.scrollIntoView({block:'nearest'});note('');
+}
+$('choose').onclick=()=>$('xml').click();
+$('xml').onchange=()=>{const f=$('xml').files[0];$('xml').value='';if(f)run(()=>inspect(f));};
+$('preview').onclick=()=>run(preview);
+$('refresh').onclick=()=>run(()=>refresh());
+run(()=>refresh());
+</script>
+</html>

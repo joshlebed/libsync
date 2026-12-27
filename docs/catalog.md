@@ -120,9 +120,9 @@ Browsers share the check, which repeats about once a minute while viewing
 downloads. **Last #** marks a saved position awaiting confirmation or a
 missed reply. The peer can start a transfer without providing a position.
 
-Closing the window leaves the transfer running. Completed files stay in the server
-inbox for manual review. Downloading does not add files to the catalog,
-update Spotify or modify the native library. Keep the dedicated account
+Closing the window leaves the transfer running. Successful downloads appear
+in [Staging](staging.md) for review. Downloading by itself leaves your
+catalog, Spotify and native library unchanged. Keep the dedicated account
 signed out of desktop clients while the server is running.
 
 ### Enable the worker
@@ -132,7 +132,11 @@ From the server checkout, as the private store owner, run
 at the prompts. This creates private configuration and a separate worker
 directory under `$STORE/soulseek`. Run `make deploy` from the development
 checkout. The deployment includes the optional Compose overlay when
-`$STORE/soulseek/api-key` exists. The gateway reads only the worker API key.
+`$STORE/soulseek/api-key` exists. The gateway reads the worker API key and mounts completed downloads
+read-only. The separate cleanup process has no public listener. Its private
+network reaches only the database. It can remove approved lossless sources
+after confirmation from the active Mac. Keep the downloads directory and
+private data store on persistent storage.
 
 The worker publishes no ports, shares no folders and cannot mount the
 library. It saves completed files in `$STORE/soulseek/app/downloads` and
@@ -156,7 +160,9 @@ the helper has a saved catalog. Each track uses local media only when its
 digest matches. Streaming works independently of the helper. The launcher
 also refreshes the offline interface over the authenticated tunnel.
 
-Closing the terminal ends the helper session. Relaunch after a network change.
+Use [Rekordbox prep](staging.md#assisted-import) on the local Sync desk
+for an assisted import or handoff. Restart the helper after upgrading its
+package. Closing the terminal ends the helper session. Relaunch after a network change.
 
 - Port 8788 opens the shared catalog. Open the shortcut guide with ?.
   Select with X or Shift+arrows, edit with E, save with Command+Enter.

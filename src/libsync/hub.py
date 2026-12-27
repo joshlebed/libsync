@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from uuid import UUID, uuid4
 
+from libsync.exchange import library_index
 from libsync.library import AUDIO
 from libsync.media import byte_range, chunks, metadata
 
@@ -334,6 +335,11 @@ class Hub:
             previous = old["tracks"]
             if tracks == previous:
                 return old
+            if any("filing" in t["tags"] for t in tracks.values()):
+                index = self.root / "catalog.json"
+                library_index(
+                    {"tracks": tracks}, json.loads(index.read_bytes()) if index.exists() else {}
+                )
             active = {track["sha256"] for track in previous.values()}
             for digest in {track["sha256"] for track in tracks.values()}:
                 if digest in active:

@@ -2,8 +2,15 @@
 services:
   hub:
     environment:
+      LIBSYNC_INBOX: /inbox
       LIBSYNC_SOULSEEK_KEY_FILE: /run/secrets/soulseek-key
     volumes:
+      - type: bind
+        source: ${STORE:?}/soulseek/app/downloads
+        target: /inbox
+        read_only: true
+        bind:
+          create_host_path: false
       - type: bind
         source: ${STORE:?}/soulseek/api-key
         target: /run/secrets/soulseek-key
@@ -49,3 +56,38 @@ services:
       options:
         max-size: "5m"
         max-file: "2"
+  cleanup:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    command: ["python", "-B", "-m", "libsync.cleanup"]
+    restart: unless-stopped
+    user: "${OWNER:?}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [private]
+    depends_on:
+      db:
+        condition: service_healthy
+      hub:
+        condition: service_started
+    environment:
+      LIBSYNC_DSN: postgresql://postgres:${DB_PASSWORD:?}@db/libsync
+    volumes:
+      - type: bind
+        source: ${STORE:?}/data
+        target: /data
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${STORE:?}/data/intake
+        target: /data/intake
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${STORE:?}/soulseek/app/downloads
+        target: /inbox
+        bind:
+          create_host_path: false

@@ -15,6 +15,7 @@ def setup(store, username, password):
     root = store / "soulseek"
     root.mkdir(mode=0o700)
     (root / "app").mkdir(mode=0o700)
+    (root / "app" / "downloads").mkdir(mode=0o700)
     key = secrets.token_hex(32)
     # JSON scalars are valid YAML, including credentials with spaces and punctuation.
     config = f"""soulseek:

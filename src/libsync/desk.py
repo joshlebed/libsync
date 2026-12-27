@@ -12,7 +12,9 @@ from pathlib import Path
 import requests
 
 from libsync.client import Client, initialize
+from libsync.exchange import MAX_XML
 from libsync.media import Media, chunks
+from libsync.native import Native
 
 ERRORS = (OSError, ValueError, requests.RequestException)
 
@@ -58,6 +60,10 @@ class Handler(BaseHTTPRequestHandler):
         ):
             return self.respond(403, {"error": "Open the local URL"})
         if self.command == "GET":
+            if self.path == "/rekordbox":
+                return self.respond(
+                    200, Path(__file__).with_name("rekordbox.html").read_bytes(), True
+                )
             if self.path == "/":
                 return self.respond(200, Path(__file__).with_name("desk.html").read_bytes(), True)
             if match := re.fullmatch(r"/cover/([a-f0-9]{32})", self.path):
@@ -76,6 +82,20 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/status":
                 return self.respond(200, client.status())
         elif self.command == "POST":
+            if self.path.startswith("/api/rekordbox"):
+                if (
+                    self.headers.get_all("Host") != [host]
+                    or self.headers.get_all("Origin") != ["http://" + host]
+                    or self.headers.get_all("X-libsync") != ["1"]
+                    or "Transfer-Encoding" in self.headers
+                    or len(self.headers.get_all("Content-Length", [])) != 1
+                ):
+                    return self.respond(403, {"error": "Use the local Sync desk"})
+                if self.path == "/api/rekordbox/export":
+                    size = int(self.headers["Content-Length"])
+                    if not 0 < size <= MAX_XML:
+                        raise ValueError("Choose an XML export up to 64 MB.")
+                    return self.respond(200, self.server.native.observe(self.rfile.read(size)))
             if (
                 self.headers.get("X-libsync") != "1"
                 or self.headers.get_content_type() != "application/json"
@@ -87,6 +107,8 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(size))
             if not isinstance(body, dict):
                 raise ValueError("Expected a JSON object")
+            if self.path == "/api/rekordbox":
+                return self.respond(200, self.server.native.action(body))
             if self.path == "/api/library":
                 return self.respond(200, self.server.media.browse())
             if self.path == "/api/preview":
@@ -119,6 +141,7 @@ class Handler(BaseHTTPRequestHandler):
 def serve(client, port=0):
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.client = client
+    server.native = Native(client)
     server.media = Media(client)
     return server
 

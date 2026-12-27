@@ -130,7 +130,11 @@ function spotifyPanel() {
     const link=node('a','','Open in Spotify ↗');
     link.href='https://open.spotify.com/track/'+row.uri.split(':').at(-1);
     link.target='_blank';link.rel='noreferrer';
-    if(soulseek&&row.group==='find'){
+    if(row.staged){
+      const inspect=node('button','slTrack','In staging · Review ›');
+      inspect.onclick=()=>{dialog.close();window.dispatchEvent(new CustomEvent('staging-open',{detail:row.staged}));};
+      track.append(inspect);
+    }else if(soulseek&&row.group==='find'){
       const pick=node('button','slTrack');
       pick.append(...track.childNodes,node('span','','Search Soulseek ›'));
       track.append(pick);
