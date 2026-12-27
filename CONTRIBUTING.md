@@ -1,7 +1,7 @@
 # Contributing to libsync
 
 Write the product name as `libsync` in all contexts, including headings and
-the start of a sentence. Keep the package and repository slug `lib-sync`.
+the start of a sentence. Use the same spelling for the package and repository.
 
 Thank you for your interest in contributing to libsync! This guide will help you set up your development environment and understand our development workflow.
 
@@ -19,8 +19,8 @@ Thank you for your interest in contributing to libsync! This guide will help you
 1. Clone the repository:
 
 ```bash
-git clone https://github.com/clobraico22/lib-sync.git
-cd lib-sync
+git clone https://github.com/joshlebed/libsync.git
+cd libsync
 ```
 
 2. Install development dependencies using uv:
@@ -77,7 +77,7 @@ Add these to your `.bashrc` or `.zshrc` for convenience:
 
 ```bash
 # Update the path to match your local repo location
-LIBSYNC_REPO_DIRECTORY="${HOME}/code/lib-sync"
+LIBSYNC_REPO_DIRECTORY="${HOME}/code/libsync"
 alias libsync-dev="cd ${LIBSYNC_REPO_DIRECTORY} && uv run libsync"
 ```
 
@@ -144,7 +144,7 @@ uv run mypy src/
 ### Project Structure
 
 ```
-lib-sync/
+libsync/
 ├── src/libsync/        # Main package source code
 │   ├── analyze/        # Library analysis tools
 │   ├── db/            # Database operations
@@ -211,7 +211,7 @@ uv run twine upload dist/*
 uv build
 
 # Install the wheel
-python -m pip install --force-reinstall --user dist/lib_sync-*.whl
+python -m pip install --force-reinstall dist/libsync-*.whl
 ```
 
 ## Future Development Ideas

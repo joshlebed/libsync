@@ -6,7 +6,7 @@ __pycache__/
 libsync/__pycache__
 .venv
 .env
-src/lib_sync.egg-info/
+src/libsync.egg-info/
 .DS_Store
 .cache-*
 .cache

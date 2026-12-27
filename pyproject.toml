@@ -1,5 +1,5 @@
 [project]
-name = "lib-sync"
+name = "libsync"
 version = "0.2.2"
 description = "A collection of tools for managing your music library"
 readme = "README.md"
@@ -30,7 +30,7 @@ dependencies = [
 hub = ["psycopg[binary]>=3.2,<4"]
 
 [project.urls]
-Homepage = "https://github.com/clobraico22/lib-sync"
+Homepage = "https://github.com/joshlebed/libsync"
 
 [project.scripts]
 libsync = "libsync.__main__:main"
