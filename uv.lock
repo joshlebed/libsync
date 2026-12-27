@@ -1153,14 +1153,10 @@ dependencies = [
     { name = "audioop-lts", marker = "python_full_version >= '3.13'" },
     { name = "colorama" },
     { name = "ffmpeg-python" },
-    { name = "librosa" },
-    { name = "matplotlib" },
     { name = "mutagen" },
-    { name = "numpy" },
     { name = "pillow" },
     { name = "python-dotenv" },
     { name = "requests" },
-    { name = "scipy" },
     { name = "shazamio" },
     { name = "spotipy" },
     { name = "tqdm" },
@@ -1168,6 +1164,12 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+analysis = [
+    { name = "librosa" },
+    { name = "matplotlib" },
+    { name = "numpy" },
+    { name = "scipy" },
+]
 hub = [
     { name = "psycopg", extra = ["binary"] },
 ]
@@ -1196,22 +1198,22 @@ requires-dist = [
     { name = "audioop-lts", marker = "python_full_version >= '3.13'", specifier = ">=0.2.1" },
     { name = "colorama", specifier = "==0.4.6" },
     { name = "ffmpeg-python", specifier = "==0.2.0" },
-    { name = "librosa", specifier = ">=0.11.0" },
-    { name = "matplotlib", specifier = ">=3.10.8" },
+    { name = "librosa", marker = "extra == 'analysis'", specifier = ">=0.11.0" },
+    { name = "matplotlib", marker = "extra == 'analysis'", specifier = ">=3.10.8" },
     { name = "mutagen", specifier = ">=1.47,<2" },
-    { name = "numpy", specifier = ">=2.1.2" },
+    { name = "numpy", marker = "extra == 'analysis'", specifier = ">=2.1.2" },
     { name = "pillow", specifier = ">=11" },
     { name = "psycopg", extras = ["binary"], marker = "extra == 'hub'", specifier = ">=3.2,<4" },
     { name = "python-dotenv", specifier = "==1.0.0" },
     { name = "requests", specifier = ">=2.31,<3" },
-    { name = "scipy", specifier = ">=1.16.3" },
+    { name = "scipy", marker = "extra == 'analysis'", specifier = ">=1.16.3" },
     { name = "shazamio", specifier = "==0.7.0" },
     { name = "spotipy", specifier = "==2.23.0" },
     { name = "textual", marker = "extra == 'soulseek'", specifier = "==8.2.7" },
     { name = "tqdm", specifier = "==4.62.3" },
     { name = "yt-dlp", specifier = "==2025.6.9" },
 ]
-provides-extras = ["hub", "soulseek"]
+provides-extras = ["analysis", "hub", "soulseek"]
 
 [package.metadata.requires-dev]
 dev = [

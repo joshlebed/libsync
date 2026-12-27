@@ -26,8 +26,12 @@ cd libsync
 2. Install development dependencies using uv:
 
 ```bash
-uv sync
+uv sync --locked --extra hub --extra soulseek
 ```
+
+Include `--extra analysis` for the standalone BPM and visualization scripts.
+Use `make check` to lint and test this environment. The library rehearsal in
+CI installs all extras and runs the browser tests with disposable PostgreSQL.
 
 3. Install pre-commit hooks:
 

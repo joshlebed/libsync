@@ -9,10 +9,10 @@ random 32-byte hex secrets. Keep the store outside the checkout. PostgreSQL
 uses the libsync_pg Docker volume. The authenticated API and optional browser gateway bind
 to host loopback. Run one instance per host.
 
-Clone the branch on the host. Set HUB_HOST (SSH alias), HUB_REPO (absolute
+Check out `main` on the host. Set HUB_HOST (SSH alias), HUB_REPO (absolute
 checkout) and HUB_STORE (absolute private store) in ignored deploy.local.mk
-on the development machine. Run make deploy from a clean checkout with
-the current branch pushed or ready to push. Keep the API closed to clients
+on the development machine. Run `make deploy` from a clean `main` checkout.
+The host and the deploying checkout must use the same branch. Keep the API closed to clients
 until the [initial import](seed.md) has passed. On the Docker host run
 
 ```sh

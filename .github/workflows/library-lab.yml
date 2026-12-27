@@ -2,7 +2,7 @@ name: Disposable library rehearsal
 on:
   workflow_dispatch:
   push:
-    branches: [main, feat/offline-library-sync]
+    branches: [main]
   pull_request:
     paths:
       - 'src/libsync/**'
@@ -25,9 +25,17 @@ jobs:
       - uses: astral-sh/setup-uv@v8.2.0
       - name: Install test dependencies
         run: |
-          uv sync --frozen --python 3.13 --extra hub
+          uv sync --locked --python 3.13 --all-extras
           uv pip install playwright
+          uv pip check
           .venv/bin/playwright install --with-deps chromium
+      - name: Check the installed library, Soulseek and analysis tools
+        run: |
+          .venv/bin/libsync library --help
+          .venv/bin/libsync soulseek --help
+          .venv/bin/python -c 'import aioslsk, textual, psycopg, librosa'
+          .venv/bin/python scripts/bpm_analysis.py --help
+          .venv/bin/python scripts/combined_analysis_viz.py --help
       - name: Test two libraries and rebuild PostgreSQL from the second one
         run: |
           export LIBSYNC_PG_BIN="$(pg_config --bindir)"

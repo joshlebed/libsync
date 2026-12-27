@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import pytest
+
+from libsync.soulseek import runner
 from libsync.utils.parser_utils import get_cli_argparser
 
 
@@ -31,6 +34,13 @@ def test_parses_soulseek_list_with_from_and_no_tui():
 def test_parses_soulseek_login_test():
     args = _parse(["soulseek", "login-test"])
     assert args.subcommand == "login-test"
+
+
+@pytest.mark.parametrize("missing", ["aioslsk", "textual"])
+def test_missing_extra_explains_install_before_login(monkeypatch, missing):
+    monkeypatch.setattr(runner, "find_spec", lambda name: None if name == missing else object())
+    with pytest.raises(SystemExit, match="uv sync --extra soulseek"):
+        runner.run_soulseek(_parse(["soulseek", "login-test"]))
 
 
 def test_parses_download_dir_override():

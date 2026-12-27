@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import sys
+from importlib.util import find_spec
 from typing import Any
 
 from libsync.soulseek import sources
@@ -25,6 +26,11 @@ logger = logging.getLogger("libsync")
 
 def run_soulseek(args: Any) -> None:
     """Dispatch a ``libsync soulseek <subcommand>`` invocation."""
+    if find_spec("aioslsk") is None or find_spec("textual") is None:
+        sys.exit(
+            "Soulseek requires the optional soulseek dependencies. "
+            "From a libsync checkout, run: uv sync --extra soulseek"
+        )
     validate_soulseek_env_vars()
     subcommand = args.subcommand
 

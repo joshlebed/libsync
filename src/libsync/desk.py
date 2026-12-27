@@ -142,7 +142,7 @@ def interactive(client):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(prog="libsync library", description=__doc__)
     parser.add_argument("workspace", type=Path)
     commands = parser.add_subparsers(dest="action", required=True)
     init = commands.add_parser("init")

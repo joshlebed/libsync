@@ -7,6 +7,8 @@ libsync is a collection of tools for managing your music library across differen
 - **Sync**: Synchronize your Rekordbox playlists with Spotify playlists
 - **Analyze**: Analyze your Rekordbox library for insights and statistics
 - **Identify**: Identify songs from recordings or YouTube sets using audio fingerprinting
+- **Library**: Review and sync a local workspace with a private hub
+- **Soulseek**: Search from the terminal and review results with the optional client
 
 ## Self-hosted library
 
@@ -65,7 +67,7 @@ For development on a specific branch, follow [CONTRIBUTING.md](CONTRIBUTING.md).
 
 - Python 3.11 or higher
 - For YouTube id extraction, you'll need [ffmpeg](https://www.ffmpeg.org/download.html) installed and available on PATH
-- For Spotify sync functionality, you'll need Spotify API credentials (see [Spotify API Setup](#spotify-api-setup) below)
+- For Spotify sync functionality, you'll need Spotify API credentials (see [Desktop Spotify API Setup](#desktop-spotify-api-setup) below)
 
 ## Configuration
 
@@ -80,10 +82,10 @@ cp .env.example .env
 Supported environment variables:
 
 ```bash
-# Required for Spotify sync
+# Desktop Spotify sync only. The hosted library uses its own configuration.
 SPOTIPY_CLIENT_ID=your_client_id_here
 SPOTIPY_CLIENT_SECRET=your_client_secret_here
-SPOTIPY_REDIRECT_URI=http://localhost:8080
+SPOTIPY_REDIRECT_URI=http://127.0.0.1:8080
 
 # Optional: Default path to Rekordbox XML export
 REKORDBOX_XML_PATH=/path/to/rekordbox_export.xml
@@ -93,13 +95,41 @@ SHAZAM_MAX_CONCURRENT=1        # Max parallel Shazam API requests (default: 1)
 SHAZAM_REQUEST_DELAY=6.0       # Seconds between API requests (default: 6.0)
 ```
 
-### Spotify API Setup
+### Desktop Spotify API Setup
+
+For hosted read-only sync, follow the [hub setup](docs/catalog.md#configure-the-private-hub).
+The desktop command below has separate credentials and can write playlists.
 
 1. Go to the [Spotify Developers Dashboard](https://developer.spotify.com/dashboard)
 2. Click "Create App" to get a Client ID and Client Secret
 3. Add your credentials to the `.env` file (see above)
 
 ## Usage
+
+### Soulseek terminal client
+
+From a checkout of `main`, install the optional client and check the commands.
+Use the same checkout for `libsync library` and `libsync soulseek`.
+
+```bash
+uv sync --locked --extra soulseek
+.venv/bin/libsync library --help
+.venv/bin/libsync soulseek --help
+```
+
+Set `SOULSEEK_USERNAME` and `SOULSEEK_PASSWORD` in the checkout's private
+`.env`. Use a dedicated account to avoid disconnecting another client.
+Run `.venv/bin/libsync soulseek login-test` to check the connection.
+
+For files you have permission to download, use `search --query "Artist - Title"`
+or `list --from wishlist.txt` after `.venv/bin/libsync soulseek`. The list accepts
+one search per line or a CSV with `artist,title` headers. In an interactive
+terminal, use the arrows to review candidates, Enter to download, E to edit
+the query, S to skip and Q to quit. Redirected output, `--no-tui` and
+`--auto` all select candidates automatically.
+
+Downloads stay in `~/.libsync/data/soulseek_downloads` by default. The hosted
+Spotify view does not initiate transfers or import files into your library.
 
 ### Sync Rekordbox to Spotify
 
@@ -171,7 +201,8 @@ Results are written to `~/.libsync/data/shazam_experiment_results.jsonl` (struct
 
 ### Audio Analysis Scripts
 
-In addition to the CLI commands, libsync includes standalone scripts for analyzing audio recordings.
+The standalone scripts use the optional `analysis` dependencies. The Rekordbox
+`analyze` command works with the base installation.
 
 #### BPM Analysis
 
@@ -179,16 +210,16 @@ Analyzes BPM throughout an audio recording and produces a visualization showing 
 
 ```bash
 # Basic usage
-uv run python scripts/bpm_analysis.py recording.m4a
+uv run --extra analysis python scripts/bpm_analysis.py recording.m4a
 
 # Custom window size and BPM range
-uv run python scripts/bpm_analysis.py recording.mp3 --window-size 20 --hop-size 10
+uv run --extra analysis python scripts/bpm_analysis.py recording.mp3 --window-size 20 --hop-size 10
 
 # Specify BPM range for electronic music
-uv run python scripts/bpm_analysis.py recording.wav --min-bpm 100 --max-bpm 150
+uv run --extra analysis python scripts/bpm_analysis.py recording.wav --min-bpm 100 --max-bpm 150
 
 # Custom output path
-uv run python scripts/bpm_analysis.py recording.m4a -o my_analysis.png
+uv run --extra analysis python scripts/bpm_analysis.py recording.m4a -o my_analysis.png
 ```
 
 **Features:**
@@ -211,13 +242,13 @@ Creates a combined visualization showing BPM analysis with Shazam track detectio
 
 ```bash
 # Basic usage (after running libsync id file on the recording)
-uv run python scripts/combined_analysis_viz.py recording.m4a
+uv run --extra analysis python scripts/combined_analysis_viz.py recording.m4a
 
 # Require more matches for higher confidence
-uv run python scripts/combined_analysis_viz.py recording.m4a --min-matches 3
+uv run --extra analysis python scripts/combined_analysis_viz.py recording.m4a --min-matches 3
 
 # Custom output path
-uv run python scripts/combined_analysis_viz.py recording.m4a -o combined.png
+uv run --extra analysis python scripts/combined_analysis_viz.py recording.m4a -o combined.png
 ```
 
 **Features:**
