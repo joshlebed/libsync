@@ -288,7 +288,7 @@ function spotifyPanel() {
   }
   $('spAll').onclick=()=>{for(const p of data.lists.filter(inView))selectedIds.add(p.id);render();};
   $('spNone').onclick=()=>{for(const p of data.lists.filter(inView))selectedIds.delete(p.id);render();};
-  $('intake').addEventListener('close',()=>{
+  $('intake').addEventListener('staging-settled',()=>{
     if(dialog.open&&data&&!busy)load(false,true);
   });
   $('spReload').onclick=()=>load(false,true);

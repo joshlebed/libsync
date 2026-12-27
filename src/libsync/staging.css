@@ -8,6 +8,8 @@
 #stDrop.overFile { outline:2px dashed var(--mint); outline-offset:-5px }
 #stAlert { padding:8px 16px; color:var(--mint); overflow-wrap:anywhere }
 #stAlert.error { color:#ffabab }
+#stAlert button { margin-left:8px; padding:3px 9px }
+#stStop:not([hidden])+#stBrowse { margin-left:0 }
 #stBody { min-height:0; display:grid; grid-template-columns:minmax(250px,31%) 1fr; flex:1 }
 #stLeft { display:flex; min-height:0; flex-direction:column; border-right:1px solid var(--line); background:var(--base) }
 #stLeft .stBar { flex-wrap:nowrap; padding:9px }
@@ -15,6 +17,7 @@
 #stRows>div { display:flex; align-items:center; padding:7px 9px; gap:7px; border-bottom:1px solid var(--line); border-left:3px solid transparent }
 #stRows button { flex:1; border:none; background:none; text-align:left; padding:4px; white-space:normal; overflow-wrap:anywhere }
 #stRows small,#stRows strong { display:block; margin-top:3px }
+#stRows .stChips { display:flex; flex-wrap:wrap; gap:2px 9px; font-size:11px }
 #stInspect,#stPreview { padding:18px 22px 30px; flex:1 }
 #intake input[type=checkbox] { width:16px; height:16px; flex-shrink:0; accent-color:var(--accent) }
 #intake .stLine { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0 }
@@ -25,6 +28,10 @@
 #intake .stGrid input { margin-top:4px; font-size:13px; color:var(--ink) }
 #intake .stGrid small { display:block; font-size:11px; margin-top:2px }
 #intake h3 { margin:18px 0 6px; font-size:13px; font-weight:620; color:var(--accent) }
+#intake .stLine h3 { flex:1; margin:0 }
+#intake .stBatch { margin:14px 0 4px; padding:2px 12px 10px; border:1px solid var(--line); border-radius:8px; background:var(--base) }
+#intake .stBatch summary { margin-top:10px; cursor:pointer; font-size:13px; font-weight:620; color:var(--accent) }
+#intake .stBatch h3 { margin-top:12px }
 #intake audio { display:block; width:100%; height:34px; margin:14px 0 6px }
 #intake img { width:88px; height:88px; object-fit:contain; border-radius:6px }
 #intake figure { margin:0; font-size:12px; color:var(--dim) }
@@ -33,11 +40,15 @@
 #stPreview article { padding:0 0 16px; border-bottom:1px solid var(--line); margin-bottom:16px }
 #stPreview p { margin-top:5px }
 #stPreview b,#intake .stSuccess { color:var(--mint) }
+#intake .stWarn { color:#ffd49d }
+#stHelp { margin-left:auto; text-align:right }
 #intake .stEmpty { padding:22px 10px; color:var(--dim); line-height:1.6 }
 #intake a { color:var(--accent) }
 @media(max-width:860px) {
   #intakeMobile { display:block; font-size:11px; padding-inline:5px }
   #intake .stGrid { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  #stHelp { display:none }
+  #stSave,#stSave[hidden]+#stReview { margin-left:auto }
 }
 @media(max-width:650px) {
   #intake[open] { width:100vw; height:100dvh; border:none; border-radius:0 }

@@ -1,24 +1,49 @@
-/* Private hub only. A draft never publishes a track or touches native playlists. */
+/* Private hub only. A draft never publishes a track or touches native playlists.
+   What is typed here is the working copy. Saves, polls and refreshes only move
+   versions forward, so they never replace an edit that is still on screen. */
 function stagingPanel(){
   const win=$('intake'),rows=$('stRows'),detail=$('stInspect'),panel=$('stPreview');
   const tabs={Inbox:['waiting','review','error'],Admitted:['admitted'],Hidden:['dismissed','archived']};
-  const picks=new Set(),filings=new Map(),inbox=['import','new batch'];
+  const titles={Inbox:'Inbox',Admitted:'Rekordbox prep',Hidden:'Set aside'};
+  const words={waiting:'Preparing',error:'Needs attention',dismissed:'Set aside',archived:'Archived'};
+  const picked={Inbox:new Set(),Admitted:new Set(),Hidden:new Set()},seen={};
+  const filings=new Map(),saving=new Map(),queue=[],inbox=['import','new batch'];
+  const STORE='libsync.staging.filing',IDLE=$('stHint').textContent,DROP=$('stDropTitle').textContent;
+  const AUDIO=/\.(zip|mp3|wav|wave|flac|aiff?|m4a|aac|ogg|opus|alac)$/i;
+  const KEEP=new Set(['base','sent','theirs','fault','retry','epoch','found']);
   const labels={artist:'Artist',title:'Title',year:'Year',album:'Album',albumArtist:'Album artist',genre:'Genre',
     label:'Label',trackNumber:'Track #',disc:'Disc',isrc:'ISRC',mix:'Mix',remixer:'Remixer',composer:'Composer',
     labels:'Libsync tags',rating:'Rating (0–5)',comments:'Rekordbox comments'};
+  const shared={album:'Album',albumArtist:'Album artist',year:'Year',genre:'Genre',label:'Label',labels:'Libsync tags'};
+  const parts={name:'Filename',playlists:'Playlists',spotify:'Spotify match',art:'Cover',deleteSource:'Source removal',allowDuplicate:'Second copy'};
   const join=p=>p.join(' / '), text=(t,c='sub')=>node('p',c,t), heading=t=>node('h3','',t);
   const norm=t=>(t||'').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  const fold=t=>(t||'').normalize('NFC').toLowerCase();
   const option=(label,value)=>new Option(label,value);
   const identity=r=>({id:r.id,version:r.version});
-  let data={items:[]},sp,tab='Inbox',currentId,busy=false,dirty=false,review,timer;
-  const current=()=>data.items.find(r=>r.id===currentId);
-  const visibleRows=()=>data.items.filter(r=>tabs[tab].includes(r.state)&&
-    norm([r.name,r.origin,r.batch,r.draft?.fields.artist,r.draft?.fields.title,r.state,r.prep].join(' ')).includes(norm($('stSearch').value)));
+  const plural=(n,one,many=one+'s')=>n+' '+(n===1?one:many);
+  const alike=(a,b)=>join(a)===join(b), holds=(list,p)=>list.some(x=>alike(x,p));
+  const canon=v=>JSON.stringify(v,(k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?
+    Object.fromEntries(Object.entries(x).sort(([a],[b])=>a<b?-1:a>b?1:0)):x);
+  // An emptied field and a missing one are the same draft.
+  const snap=d=>canon({...d,fields:Object.fromEntries(Object.entries(d.fields).filter(([,v])=>v!==''))});
+  let data={items:[]},index=new Map(),sp,tab='Inbox',currentId,busy=false,review,timer,saver,lib,player,sending=null,anchor=-1,down=false;
+  let advise=()=>{},regroup=()=>{};
+  const byId=id=>index.get(id), current=()=>index.get(currentId), picks=()=>picked[tab];
+  const inTab=(r,name=tab)=>tabs[name].includes(r.state);
   const eligible=r=>r.state==='review'||r.state==='admitted';
-  function message(t='',error=false){
-    $('stAlert').className=error?'error':'';
-    $('stAlert').textContent=t;
-    $('stAlert').hidden=!t;
+  const dirty=r=>r.state==='review'&&!!r.draft&&snap(r.draft)!==r.base;
+  const named=r=>r.draft?.fields.title||r.name;
+  const native=r=>{const d=r.devices||[];return d.some(x=>x.ready)?'Signed off':d.some(x=>x.current)?'Verified':d.length?'Recheck':'Not imported';};
+  const hubLabels=r=>catalog?.tracks[r.uid]?.tags.labels||'';
+  const twin=r=>data.items.find(x=>x!==r&&x.state==='review'&&x.meta.audio===r.meta.audio);
+  const reason=r=>r.theirs?'also edited on another device':blocked(r)||r.fault||'not saved yet';
+
+  function message(t='',error=false,...actions){
+    const el=$('stAlert');
+    el.className=error?'error':'';
+    el.replaceChildren(t,...actions);
+    el.hidden=!t;
   }
   async function job(fn){
     if(busy)return;
@@ -28,8 +53,13 @@ function stagingPanel(){
     try{await fn();}catch(e){message(e.message,true);}
     finally{busy=false;$('stBody').inert=$('stActions').inert=$('stDrop').inert=false;buttons();}
   }
+  // Server actions lock the panel while they run. Local edits never do.
   function button(label,fn,cls){
     const b=node('button',cls,label);b.type='button';b.onclick=()=>job(fn);return b;
+  }
+  function tap(label,fn,cls){
+    const b=node('button',cls,label);b.type='button';
+    b.onclick=()=>{try{fn();}catch(e){message(e.message,true);}};return b;
   }
   function line(...children){const el=node('div','stLine');el.append(...children);return el;}
   function input(value,placeholder,fn){
@@ -40,86 +70,378 @@ function stagingPanel(){
     const box=node('input');box.type='checkbox';box.checked=!!value;box.onchange=()=>fn(box.checked);
     const field=node('label','stLine');field.append(box,label);return field;
   }
-  async function api(path,body){
-    const send=body instanceof Blob;
-    const res=await fetch('/stage/'+path,body?{method:'POST',headers:{'X-libsync':'1',
-      'Content-Type':send?'application/octet-stream':'application/json'},body:send?body:JSON.stringify(body)}:{cache:'no-store'});
-    if(!res.headers.get('Content-Type')?.includes('application/json'))throw Error('Reconnect to your private library.');
+  async function api(path,body,{keep=false,signal}={}){
+    const raw=body instanceof Blob;
+    let res;
+    try{
+      res=await fetch('/stage/'+path,body?{method:'POST',keepalive:keep,signal,headers:{'X-libsync':'1',
+        'Content-Type':raw?'application/octet-stream':'application/json'},body:raw?body:JSON.stringify(body)}:{cache:'no-store'});
+    }catch(e){
+      if(e.name==='AbortError')throw Object.assign(Error('Cancelled'),{aborted:true});
+      throw Object.assign(Error('The hub is unreachable. Check your connection.'),{offline:true});
+    }
+    if(!res.headers.get('Content-Type')?.includes('application/json'))throw Object.assign(Error('Reconnect to your private library.'),{offline:true});
     const val=await res.json();
-    if(!res.ok)throw Error(val.error||'Staging unavailable.');
+    if(!res.ok)throw Object.assign(Error(val.error||'Staging unavailable.'),{status:res.status,offline:res.status>=500});
     return val;
+  }
+  // A preview can be rebuilt. Never replay a write against a different draft.
+  async function editOnce(r,fn){
+    if(r.theirs)throw Error('Choose which version of this draft to keep first.');
+    await persist(r);
+    try{return await fn();}
+    catch(e){
+      if(e.status!==409)throw e;
+      await sync();render();
+      throw Error('This arrival changed on another device. Check the updated draft and try again.');
+    }
+  }
+  async function again(fn){
+    try{return await fn();}catch(e){if(e.status!==409)throw e;}
+    await sync();
+    return fn();
   }
   function picture(r,kind,caption){
     const el=node('figure'),img=node('img');img.alt=caption;img.src='/stage/'+kind+'/'+r.id+'?v='+r.version;
     el.append(img,node('figcaption','',caption));return el;
   }
+
+  function library(){
+    if(!lib||lib.of!==catalog){
+      const taken=new Set(),genres=new Set();
+      for(const t of Object.values(catalog?.tracks||{})){
+        taken.add(fold(t.name));
+        if(t.tags.genre)genres.add(t.tags.genre);
+      }
+      lib={of:catalog,taken};
+      $('stGenres').replaceChildren(...[...genres].sort().map(g=>option(g,g)));
+    }
+    return lib;
+  }
+  // The hub rejects the whole draft for these, so nothing else in it can be saved either.
+  function blocked(r){
+    const name=r.draft.name;
+    if(!name.trim()||name.startsWith('.')||/[\/\\\x00-\x1f]/.test(name)||new Blob([name]).size>255)return 'Enter a valid working filename';
+    for(const [k,v] of Object.entries(r.draft.fields)){
+      if([...v].length>512||/[\x00-\x1f]/.test(v))return (labels[k]||k)+' is too long or has control characters';
+    }
+    return '';
+  }
+  // Mirrors the hub's review checks so each problem names its track before a batch is sent.
+  function issues(r){
+    const d=r.draft,out=[],bad=blocked(r),v=k=>(d.fields[k]||'').trim();
+    if(bad)out.push(bad);
+    else if(!/\.mp3$/i.test(d.name))out.push('Use a filename ending in .mp3');
+    else if(library().taken.has(fold(d.name)))out.push('Filename is already in the library');
+    if(!v('artist')||!v('title'))out.push('Add artist and title');
+    if(v('year')&&!/^[12]\d{3}$/.test(v('year')))out.push('Use a four-digit year');
+    if(v('rating')&&!/^[0-5]$/.test(v('rating')))out.push('Use a rating from 0–5');
+    if(v('isrc')&&!/^[A-Za-z]{2}[A-Za-z0-9]{3}\d{7}$/.test(v('isrc')))out.push('Check the ISRC');
+    if(d.art==='replace'&&!r.replacement)out.push('Choose a replacement cover');
+    if(d.art==='normalize'&&!r.hasArt)out.push('No embedded cover to normalize');
+    if(r.duplicate&&!d.allowDuplicate)out.push('Confirm the second copy or set it aside');
+    return out;
+  }
+  function problems(items){
+    const names=new Map(),sounds=new Map(),out=new Map();
+    for(const r of items){
+      const found=issues(r),key=fold(r.draft.name);
+      if(names.has(key))found.push('Same filename as '+names.get(key));else names.set(key,r.name);
+      if(sounds.has(r.meta.audio)&&!r.duplicate&&!r.draft.allowDuplicate)found.push('Same audio as '+sounds.get(r.meta.audio)+'. Confirm the second copy or set one aside');
+      else sounds.set(r.meta.audio,r.name);
+      if(found.length)out.set(r.id,found);
+    }
+    return out;
+  }
+  function chips(r){
+    const out=[];
+    if(r.state==='review'){
+      const todo=issues(r),d=r.draft;
+      if(r.theirs)out.push(['Edited elsewhere','error']);
+      else if(dirty(r))out.push(r.fault?['Not saved','error']:['Unsaved','stWarn']);
+      if(todo.length)out.push([todo[0]+(todo.length>1?' +'+(todo.length-1):''),'error']);
+      else if(!r.theirs&&!r.fault)out.push(['Ready for review','stSuccess']);
+      if(d.spotify)out.push([d.spotify.startsWith('libsync:')?'Not on Spotify':'Spotify linked','']);
+      if(d.playlists.length)out.push([plural(d.playlists.length,'playlist'),'']);
+    }else if(r.state==='admitted'){
+      out.push(r.prep==='filed'?['Filed','stSuccess']:['To file','']);
+      out.push([native(r),'']);
+      if(filings.has(r.id))out.push(['Edited','stWarn']);
+    }
+    return out;
+  }
+  function visibleRows(){
+    const q=norm($('stSearch').value);
+    const items=data.items.filter(r=>inTab(r)&&norm([r.name,r.origin,r.batch,r.draft?.fields.artist,r.draft?.fields.title,
+      r.draft?.fields.album,words[r.state],...chips(r).map(c=>c[0])].join(' ')).includes(q));
+    if(tab==='Admitted')items.sort((a,b)=>(a.prep==='filed')-(b.prep==='filed'));
+    return items;
+  }
+  function targets(){
+    const set=picks(),r=current();
+    if(set.size)return data.items.filter(x=>set.has(x.id));
+    return r&&inTab(r)&&eligible(r)?[r]:[];
+  }
+
+  // Filing edits are kept as intent against the hub, so a refresh or a new revision rebases them.
+  function plan(r){
+    const e=filings.get(r.id);
+    if(!e)return r.memberships.map(p=>[...p]);
+    return [...r.memberships.filter(p=>!holds(e.drop,p)),...e.add.filter(p=>!holds(r.memberships,p))].map(p=>[...p]);
+  }
+  function stash(){
+    try{filings.size?sessionStorage.setItem(STORE,JSON.stringify([...filings])):sessionStorage.removeItem(STORE);}catch{}
+  }
+  function unstash(){
+    try{
+      const paths=p=>Array.isArray(p)&&p.every(x=>Array.isArray(x)&&x.length&&x.every(s=>s&&typeof s==='string'));
+      for(const [id,e] of JSON.parse(sessionStorage.getItem(STORE)||'[]')){
+        if(typeof id!=='string'||typeof e?.uid!=='string'||!paths(e.add)||!paths(e.drop)||!['string','undefined'].includes(typeof e.labels))continue;
+        filings.set(id,{uid:e.uid,add:e.add,drop:e.drop,...(e.labels===undefined?{}:{labels:e.labels})});
+        picked.Admitted.add(id);
+      }
+    }catch{}
+  }
+  function tidy(id){
+    const e=filings.get(id),r=byId(id);
+    if(r?.state==='admitted'&&r.uid===e.uid){
+      e.add=e.add.filter(p=>!holds(r.memberships,p));
+      e.drop=e.drop.filter(p=>holds(r.memberships,p));
+      if(e.labels===hubLabels(r))delete e.labels;
+      if(e.add.length||e.drop.length||e.labels!==undefined)return;
+    }
+    filings.delete(id);picked.Admitted.delete(id);
+  }
+  function file(r,playlists,tags){
+    const e=filings.get(r.id)||{uid:r.uid,add:[],drop:[]};
+    if(playlists){
+      e.add=playlists.filter(p=>!holds(r.memberships,p));
+      e.drop=r.memberships.filter(p=>!holds(playlists,p));
+    }
+    if(tags!==undefined)e.labels=tags;
+    filings.set(r.id,e);picked.Admitted.add(r.id);
+    tidy(r.id);stash();
+  }
+
+  function changed(){
+    clearTimeout(saver);saver=setTimeout(flush,1200);
+    advise();list();
+  }
+  async function persist(r,keep=false){
+    while(saving.has(r.id))await saving.get(r.id).catch(()=>{});
+    if(!dirty(r))return;
+    if(blocked(r))throw Error(blocked(r));
+    if(r.theirs)throw Error('Also edited on another device. Choose which version to keep.');
+    const task=(async()=>{
+      for(let attempt=0;;attempt++){
+        const sent=r.sent=snap(r.draft);
+        try{
+          const saved=await api('draft',{...identity(r),draft:r.draft},{keep});
+          // Keep the draft object the inspector is editing. Only the version comes back.
+          r.version=saved.version;r.base=sent;
+          delete r.sent;delete r.fault;delete r.retry;
+          return;
+        }catch(e){
+          if(e.status===409&&!attempt){
+            const {redraw}=await sync();
+            if(win.open&&!review){if(redraw)render();else list();}
+            if(r.state!=='review')throw Error('This arrival is no longer a draft.');
+            if(r.theirs)throw Error('Also edited on another device. Choose which version to keep.');
+            if(!dirty(r))return;
+            continue;
+          }
+          r.fault=e.message;r.retry=!!e.offline;
+          throw e;
+        }
+      }
+    })();
+    saving.set(r.id,task);
+    try{await task;}finally{saving.delete(r.id);}
+  }
+  async function flush(keep=false){
+    clearTimeout(saver);
+    for(const r of data.items.filter(dirty)){
+      if(!r.theirs&&!blocked(r))await persist(r,keep).catch(()=>{});
+    }
+    const left=data.items.filter(dirty);
+    if(left.some(r=>r.retry&&!r.theirs&&!blocked(r)))saver=setTimeout(flush,8000);
+    if(win.open&&!review)list();
+    return left;
+  }
+
+  function sig(r){
+    return r?canon([r.id,r.state,r.error,r.name,r.hasArt,r.replacement,r.duplicate,r.uid,r.prep,r.memberships,r.devices,
+      r.epoch,!!r.theirs,data.active,data.offered]):'';
+  }
+  function adopt(latest){
+    const old=index,was=currentId,before=sig(current()),fresh=[],lost=[];
+    const items=latest.items.map(f=>{
+      const r=old.get(f.id);
+      if(!r){if(f.draft)f.base=snap(f.draft);fresh.push(f);return f;}
+      if(f.version<r.version)return r;
+      const mine=r.draft,own=mine&&snap(mine),edited=!!mine&&r.base!==undefined&&own!==r.base;
+      for(const k of Object.keys(r))if(!(k in f)&&!KEEP.has(k))delete r[k];
+      Object.assign(r,f);
+      if(!f.draft)return r;
+      const theirs=snap(f.draft);
+      if(!edited||!['review','dismissed'].includes(f.state)){
+        if(edited)lost.push(f.name);
+        if(mine&&own===theirs)r.draft=mine;else r.epoch=(r.epoch||0)+1;
+        r.base=theirs;
+        delete r.theirs;delete r.sent;delete r.fault;delete r.retry;
+      }else{
+        r.draft=mine;
+        if(theirs===own||theirs===r.sent||theirs===r.base){
+          r.base=theirs;
+          if(r.theirs){delete r.theirs;r.epoch=(r.epoch||0)+1;}
+        }else{
+          if(!r.theirs||snap(r.theirs)!==theirs)r.epoch=(r.epoch||0)+1;
+          r.theirs=f.draft;
+        }
+      }
+      return r;
+    });
+    data={...latest,items};
+    index=new Map(items.map(r=>[r.id,r]));
+    for(const [name,set] of Object.entries(picked)){
+      for(const id of set){const r=byId(id);if(!r||!eligible(r)||!inTab(r,name))set.delete(id);}
+    }
+    for(const id of [...filings.keys()])tidy(id);
+    stash();
+    $('intakeCount').textContent=String(items.filter(r=>inTab(r,'Inbox')).length);
+    // null means a linked arrival was unavailable. Leave the inspector empty until the reviewer chooses.
+    if(currentId!==null&&(!current()||!inTab(current())))currentId=visibleRows()[0]?.id;
+    return {fresh,lost,redraw:was!==currentId||before!==sig(current())};
+  }
+  async function sync(){
+    const latest=await api('status');
+    if(!catalog||catalog.revision!==latest.revision||catalog.offline)showCatalog(await request('/catalog'));
+    return adopt(latest);
+  }
+  function settle({lost}){
+    if(lost.length)message('Changed on another device. Unsaved edits to '+lost.join(', ')+' were not applied.',true);
+    else if(data.warning)message(data.warning,true);
+  }
+  async function refresh(){
+    await flush();
+    clearTimeout(timer);
+    const result=await sync();
+    render();schedule();settle(result);
+  }
+  function schedule(){
+    clearTimeout(timer);
+    if(!win.open&&!sending)return;
+    timer=setTimeout(async()=>{
+      if(!busy&&!review){
+        try{
+          const result=await sync();
+          if(!review){
+            if(result.redraw)render();else list();
+            if(result.lost.length)settle(result);
+            else if(down)message();
+            else if(result.fresh.length&&!sending&&$('stAlert').hidden)message(plural(result.fresh.length,'new arrival')+'. Your drafts are unchanged.');
+          }
+          down=false;
+        }catch{
+          if(win.open&&($('stAlert').hidden||down)){down=true;message('Unable to check new arrivals. Your edits are kept. Refresh to retry.',true);}
+        }
+      }
+      schedule();
+    },sending||data.items.some(r=>r.state==='waiting')?2400:15000);
+  }
+
   function buttons(){
-    const showing=!!review,filing=tab==='Admitted';
-    for(const id of ['stDrop','stBody','stSave','stAll','stSelection','stReview'])$(id).hidden=showing;
-    $('stDrop').hidden=showing||tab!=='Inbox';
+    const showing=!!review,filing=tab==='Admitted',set=picks(),items=targets(),single=!set.size&&items.length===1;
+    for(const id of ['stBody','stAll','stSelection','stHelp'])$(id).hidden=showing;
+    $('stDrop').hidden=showing||(tab!=='Inbox'&&!sending);
     for(const id of ['stPreview','stCommit','stReturn'])$(id).hidden=!showing;
     for(const name in tabs){
+      const n=data.items.filter(r=>inTab(r,name)&&r.prep!=='filed').length;
+      $('st'+name).textContent=titles[name]+(n?' · '+n:'');
       $('st'+name).setAttribute('aria-pressed',String(tab===name));$('st'+name).disabled=showing||busy;
     }
-    $('stSelection').textContent=picks.size+' selected';
-    $('stReview').textContent=filing?'Review filing':'Review batch';
-    $('stReview').disabled=!picks.size;
-    $('stCommit').textContent=filing?'Approve filing':'Approve batch';
-    $('stSave').hidden=showing||current()?.state!=='review';
-    $('stSave').textContent=dirty?'Save draft •':'Save draft';
+    const unsaved=data.items.filter(dirty).length;
+    $('stSave').hidden=showing||tab!=='Inbox'||!data.items.some(r=>r.state==='review');
+    $('stSave').textContent=unsaved>1?'Save '+unsaved+' drafts •':unsaved?'Save draft •':'Saved';
+    $('stSave').disabled=!unsaved;
+    $('stSelection').textContent=set.size+' selected';
+    $('stReview').textContent=filing?(single?'Review this filing':'Review filing'):(single?'Review this track':'Review batch');
+    $('stReview').disabled=!items.length||(filing&&!items.some(r=>filings.has(r.id)));
+    $('stCommit').textContent=review?.filing?'Approve filing':'Approve batch';
     $('stAll').hidden=$('stReview').hidden=showing||tab==='Hidden';
-    $('stAll').textContent=visibleRows().some(r=>eligible(r)&&!picks.has(r.id))?'Select visible':'Clear visible';
+    $('stAll').textContent=visibleRows().some(r=>eligible(r)&&!set.has(r.id))?'Select visible':'Clear visible';
   }
-  function changed(){dirty=true;buttons();}
-  async function save(){
-    const r=current();
-    if(!dirty||r?.state!=='review')return;
-    const saved=await api('draft',{...identity(r),draft:r.draft});
-    Object.assign(r,saved);dirty=false;
+  function select(id,keep=false){
+    if(id===currentId)return;
+    flush();
+    currentId=id;render(keep);
+  }
+  function step(delta,inList){
+    const items=visibleRows(),i=items.findIndex(r=>r.id===currentId);
+    const next=items[Math.max(0,Math.min(items.length-1,i+delta))];
+    if(!next||next.id===currentId)return;
+    select(next.id,true);
+    const row=[...rows.children].find(x=>x.dataset.id===next.id);
+    row?.scrollIntoView({block:'nearest'});
+    if(inList)row?.querySelector('button')?.focus({preventScroll:true});
   }
   function list(){
+    const top=rows.scrollTop,active=rows.contains(document.activeElement)&&document.activeElement;
+    const hold=active&&[active.closest('[data-id]')?.dataset.id,active.tagName];
     rows.replaceChildren();
-    const items=visibleRows();
+    const items=visibleRows(),set=picks();
     if(!items.length)rows.append(text(tab==='Inbox'?'No matching arrivals. Add a track or album to begin.':'No matching tracks.','stEmpty'));
-    for(const r of items){
+    for(const [i,r] of items.entries()){
       const row=node('div',r.id===currentId?'current':'');
+      row.dataset.id=r.id;
       if(eligible(r)){
-        const box=node('input');box.type='checkbox';box.checked=picks.has(r.id);
+        const box=node('input');box.type='checkbox';box.checked=set.has(r.id);
         box.setAttribute('aria-label','Include '+r.name);
-        box.onchange=()=>{box.checked?picks.add(r.id):picks.delete(r.id);buttons();};row.append(box);
+        box.onclick=e=>{
+          const span=e.shiftKey&&anchor>=0?items.slice(Math.min(anchor,i),Math.max(anchor,i)+1).filter(eligible):[r];
+          for(const x of span)box.checked?set.add(x.id):set.delete(x.id);
+          anchor=i;
+          if(span.length>1)list();else buttons();
+          regroup();
+        };
+        row.append(box);
       }
-      const b=button('',async()=>{await save();currentId=r.id;render();});
-      const f=r.draft?.fields,badge=r.state==='admitted'?(r.prep==='filed'?'Filed':'On server'):r.state;
-      b.append(node('small',r.state==='error'?'error':'',badge+' · '+r.origin+' · '+new Date(r.at).toLocaleDateString()),
+      const b=node('button'),f=r.draft?.fields,marks=node('small','stChips');
+      b.type='button';b.onclick=()=>select(r.id);
+      b.append(node('small',r.state==='error'?'error':'',[words[r.state],r.origin,new Date(r.at).toLocaleDateString()].filter(Boolean).join(' · ')),
         node('strong','',f?.title||r.name),node('small','',f?.artist||r.name));
+      for(const [label,cls] of chips(r))marks.append(node('span',cls,label));
+      if(marks.childElementCount)b.append(marks);
       row.append(b);rows.append(row);
     }
+    rows.scrollTop=top;
+    if(hold)[...rows.children].find(x=>x.dataset.id===hold[0])?.querySelector(hold[1])?.focus({preventScroll:true});
     buttons();
   }
   function playlistPicker(target,onchange,staging){
-    const block=node('div'),chips=node('div','stLine'),selector=node('select');
+    const block=node('div'),chosen=node('div','stLine'),selector=node('select');
     selector.setAttribute('aria-label','Add playlist');
     const custom=input('','New path, e.g. Sets / Sunset',()=>{});
     function update(){
-      chips.replaceChildren();selector.replaceChildren(option('Add a playlist…',''));
-      if(staging)chips.append(node('span','stSuccess','import / new batch'));
+      chosen.replaceChildren();selector.replaceChildren(option('Add a playlist…',''));
+      if(staging)chosen.append(node('span','stSuccess','import / new batch'));
       for(const [i,p] of target.playlists.entries()){
-        chips.append(button(join(p)+' ×',()=>{target.playlists.splice(i,1);update();onchange();}));
+        chosen.append(tap(join(p)+' ×',()=>{target.playlists.splice(i,1);update();onchange();}));
       }
       for(const p of catalog?.playlists||[]){
-        if((staging&&join(p.parts)===join(inbox))||target.playlists.some(a=>join(a)===join(p.parts)))continue;
+        if((staging&&alike(p.parts,inbox))||holds(target.playlists,p.parts))continue;
         selector.add(option(p.path,JSON.stringify(p.parts)));
       }
     }
     function add(p){
-      if(p?.every(Boolean)&&!(staging&&join(p)===join(inbox))&&!target.playlists.some(a=>join(a)===join(p))){
-        target.playlists.push(p);onchange();update();
+      if(p?.every(Boolean)&&!(staging&&alike(p,inbox))&&!holds(target.playlists,p)){
+        target.playlists.push(p);update();onchange();
       }
     }
+    function typed(){add(custom.value.split(/\s*\/\s*/).map(x=>x.trim()));custom.value='';}
     selector.onchange=()=>{if(selector.value)add(JSON.parse(selector.value));};
-    block.append(heading('Playlist destinations'),chips,selector,line(custom,button('Add path',()=>{
-      add(custom.value.split(/\s*\/\s*/).map(x=>x.trim()));custom.value='';
-    })));
+    custom.onkeydown=e=>{if(e.key==='Enter'&&!e.metaKey&&!e.ctrlKey){e.preventDefault();typed();}};
+    block.append(heading('Playlist destinations'),chosen,selector,line(custom,tap('Add path',typed)));
     update();return {block,add};
   }
   function matches(r,picker){
@@ -127,16 +449,16 @@ function stagingPanel(){
     const block=node('div'),suggest=node('div'),selectedLink=node('div'),query=input('','Search cached artist or title',draw);
     const manual=input('','Spotify URL or URI',()=>{});
     function choose(value){
-      d.spotify=value;changed();draw();list();
+      d.spotify=value;changed();draw();
     }
     function draw(){
       suggest.replaceChildren();selectedLink.replaceChildren();
       const linked=sp?.rows?.find(x=>x.uri===d.spotify);
       if(d.spotify){
-        selectedLink.append(line(text(linked?linked.artist+' · '+linked.title:d.spotify==='libsync:NOT_ON_SPOTIFY'?'Not on Spotify':d.spotify,'stSuccess'),button('Clear',()=>choose(''))));
+        selectedLink.append(line(text(linked?linked.artist+' · '+linked.title:d.spotify==='libsync:NOT_ON_SPOTIFY'?'Not on Spotify':d.spotify,'stSuccess'),tap('Clear',()=>choose(''))));
         for(const id of Object.keys(linked?.sources||{})){
           const p=sp.lists.find(a=>a.id===id&&a.selected);
-          if(p)selectedLink.append(line(button('+ '+join(p.parts),()=>picker.add(p.parts))));
+          if(p)selectedLink.append(line(tap('+ '+join(p.parts),()=>picker.add(p.parts))));
         }
       }
       const q=norm(query.value),name=norm(r.name);
@@ -156,16 +478,16 @@ function stagingPanel(){
         }
         if(x.isrc&&d.fields.isrc)details.push(x.isrc.toUpperCase()===d.fields.isrc.toUpperCase()?'Same ISRC':'ISRC differs');
         if(Object.keys(x.sources).some(id=>sp.lists.some(p=>p.id===id&&(p.error||p.expires*1000<Date.now()))))details.push('Stale');
-        suggest.append(line(button('Link',()=>choose(x.uri)),text(details.join(' · '),'')));
+        suggest.append(line(tap('Link',()=>choose(x.uri)),text(details.join(' · '),'')));
       }
       if(!scores.length)suggest.append(text('No candidates in this cache. Leave it open or paste a link.'));
     }
     block.append(heading('Spotify match'),text('Check the mix before linking. Pick each destination separately.'),
-      selectedLink,query,suggest,line(manual,button('Link track',()=>{
+      selectedLink,query,suggest,line(manual,tap('Link track',()=>{
         const m=manual.value.trim().match(/^(?:spotify:track:|https:\/\/open\.spotify\.com\/(?:intl-[a-z]+\/)?track\/)([a-zA-Z0-9]{22})(?:\?.*)?$/);
         if(!m)throw Error('Paste a Spotify track URL or URI.');
-        choose('spotify:track:'+m[1]);
-      }),button('Not on Spotify',()=>choose('libsync:NOT_ON_SPOTIFY'))));
+        manual.value='';message();choose('spotify:track:'+m[1]);
+      }),tap('Not on Spotify',()=>choose('libsync:NOT_ON_SPOTIFY'))));
     draw();return block;
   }
   function artwork(r){
@@ -178,55 +500,148 @@ function stagingPanel(){
     if(r.replacement)choice.add(option('Use replacement','replace'));
     choice.add(option('Remove artwork','remove'));choice.value=d.art;
     choice.onchange=()=>{d.art=choice.value;changed();};
-    const file=node('input');file.type='file';file.accept='image/jpeg,image/png,image/webp';file.hidden=true;
+    const image=node('input');image.type='file';image.accept='image/jpeg,image/png,image/webp';image.hidden=true;
     async function replace(load){
-      await save();
-      Object.assign(r,await load());render(true);message('Cover saved in draft. Check it before approval.');
+      const saved=await editOnce(r,load);
+      r.version=saved.version;r.replacement=saved.replacement;r.draft.art='replace';r.base=snap(saved.draft);
+      render();message('Cover saved in draft. Check it before approval.');
     }
-    file.onchange=()=>{if(file.files[0])job(()=>replace(()=>api('art?'+new URLSearchParams(identity(r)),file.files[0])));};
-    block.append(heading('Cover art & release'),art,line(choice,file,button('Choose image',()=>file.click())),
+    function found(){
+      results.replaceChildren();
+      if(!r.found)return;
+      if(!r.found.length)results.append(text('No releases found. Try a local image.'));
+      for(const x of r.found)results.append(line(text([x.artist,x.title,x.album,x.year,x.country,x.duration&&Math.round(x.duration/1000)+' s'].filter(Boolean).join(' · '),''),
+        tap('Use album & year',()=>{
+          if(x.year)d.fields.year=x.year;if(x.album)d.fields.album=x.album;changed();render();
+        }),button('Fetch cover',()=>replace(()=>api('fetch',{...identity(r),release:x.id})))));
+    }
+    image.onchange=()=>{const chosen=image.files[0];image.value='';if(chosen)job(()=>replace(()=>api('art?'+new URLSearchParams(identity(r)),chosen)));};
+    block.append(heading('Cover art & release'),art,line(choice,image,tap('Choose image',()=>image.click())),
       text('Search sends the artist and title to MusicBrainz. Cover Art Archive supplies the selected image.'),
       line(button('Search MusicBrainz',async()=>{
         message('Looking up releases…');
-        const options=await api('lookup',{artist:d.fields.artist,title:d.fields.title});
-        message();results.replaceChildren();
-        if(!options.length)results.append(text('No releases found. Try a local image.'));
-        for(const x of options)results.append(line(text([x.artist,x.title,x.album,x.year,x.country,x.duration&&Math.round(x.duration/1000)+' s'].filter(Boolean).join(' · '),''),
-          button('Use album & year',()=>{
-            if(x.year)d.fields.year=x.year;if(x.album)d.fields.album=x.album;changed();render(true);
-          }),button('Fetch cover',()=>replace(()=>api('fetch',{...identity(r),release:x.id})))));
+        r.found=await api('lookup',{artist:d.fields.artist,title:d.fields.title});
+        message();found();
       })),results);
+    found();
     return block;
   }
-
-  function filing(r){
-    if(!filings.has(r.id))filings.set(r.id,{uid:r.uid,playlists:structuredClone(r.memberships),labels:catalog?.tracks[r.uid]?.tags.labels||''});
-    return filings.get(r.id);
+  // Copy release fields from the open draft to the other selected drafts. Empty fields only by default.
+  function spread(r){
+    const others=data.items.filter(x=>x!==r&&x.state==='review'&&picked.Inbox.has(x.id));
+    if(!others.length)return '';
+    const box=node('details','stBatch'),body=node('div'),choice={};
+    let over=false;
+    box.append(node('summary','','Copy from this track to '+plural(others.length,'selected draft')),body);
+    box.ontoggle=()=>{
+      body.replaceChildren();
+      if(!box.open)return;
+      for(const k of Object.keys(choice))delete choice[k];
+      over=false;
+      const d=r.draft;
+      body.append(text('Fills empty fields and adds tags and playlists. Existing values stay unless you choose to replace them.'));
+      for(const [k,label] of Object.entries(shared)){
+        const v=(d.fields[k]||'').trim();
+        if(v)body.append(check(label+' · '+v,false,on=>{choice[k]=on;}));
+      }
+      if(d.playlists.length)body.append(check('Playlists · '+d.playlists.map(join).join(', '),false,on=>{choice.playlists=on;}));
+      body.append(check('Replace values already set in those drafts',false,on=>{over=on;}),
+        line(button('Apply to '+plural(others.length,'draft'),async()=>{
+          const keys=Object.keys(choice).filter(k=>choice[k]);
+          if(!keys.length)throw Error('Choose what to copy.');
+          let touched=0,kept=0;
+          for(const x of others){
+            let hit=false;
+            for(const k of keys){
+              if(k==='playlists'){
+                for(const p of d.playlists)if(!holds(x.draft.playlists,p)){x.draft.playlists.push([...p]);hit=true;}
+                continue;
+              }
+              const v=(d.fields[k]||'').trim(),had=(x.draft.fields[k]||'').trim();
+              let next=v;
+              if(k==='labels'&&had&&!over){
+                const have=had.split(',').map(t=>t.trim()).filter(Boolean);
+                next=[...have,...v.split(',').map(t=>t.trim()).filter(t=>t&&!have.some(h=>fold(h)===fold(t)))].join(', ');
+              }else if(had&&had!==v&&!over){kept++;continue;}
+              if(next!==had){x.draft.fields[k]=next;hit=true;}
+            }
+            if(hit)touched++;
+          }
+          const left=await flush();
+          render();
+          message('Updated '+plural(touched,'draft')+(kept?' · kept '+plural(kept,'existing value'):'')+
+            (left.length?' · '+plural(left.length,'draft')+' not saved yet':'')+'. Review the batch before approving.',!!left.length);
+        })));
+    };
+    return box;
   }
-  function render(preserve=false){
-    list();
-    const top=detail.scrollTop;
-    detail.replaceChildren();
-    const r=current();
-    if(!r){detail.append(text('Choose an arrival to inspect the file, audition it and review possible matches.','stEmpty'));return;}
+  function batchFiling(){
+    const items=data.items.filter(x=>x.state==='admitted'&&picked.Admitted.has(x.id));
+    if(items.length<2)return '';
+    const box=node('div','stBatch'),selector=node('select'),known=(catalog?.playlists||[]).map(p=>p.parts);
+    const staged=items.filter(x=>holds(plan(x),inbox)),unverified=items.filter(x=>!(x.devices||[]).some(d=>d.current));
+    for(const e of filings.values())for(const p of e.add)if(!holds(known,p))known.push(p);
+    selector.setAttribute('aria-label','Add a playlist to selected tracks');
+    selector.add(option('Add a playlist to all '+items.length+'…',''));
+    for(const p of known)if(!alike(p,inbox))selector.add(option(join(p),JSON.stringify(p)));
+    selector.onchange=()=>{
+      if(!selector.value)return;
+      const p=JSON.parse(selector.value);
+      for(const x of items)if(!holds(plan(x),p))file(x,[...plan(x),p]);
+      render();message('Added '+join(p)+' to '+plural(items.length,'selected track')+'. Review the filing to apply it.');
+    };
+    box.append(heading(items.length+' selected tracks'),text('Batch changes stay in this page until you review and approve the filing.'),line(selector));
+    if(staged.length)box.append(line(tap('Remove import / new batch from '+staged.length,()=>{
+      for(const x of staged)file(x,plan(x).filter(p=>!alike(p,inbox)));
+      render();message('Marked '+plural(staged.length,'track')+' to leave import / new batch. Review the filing to apply it.');
+    })));
+    if(unverified.length)box.append(text(plural(unverified.length,'selected track has','selected tracks have')+' no current verified Rekordbox export. Check before filing.','error'));
+    if(items.some(x=>filings.has(x.id)))box.append(line(tap('Discard edits for selected',()=>{
+      for(const x of items)filings.delete(x.id);
+      stash();render();message('Filing edits discarded. The catalog is unchanged.');
+    })));
+    return box;
+  }
+  function act(r,action){return async()=>{
+    const items=visibleRows(),i=items.indexOf(r);
+    await editOnce(r,()=>api('action',{...identity(r),action}));
+    picks().delete(r.id);
+    currentId=(items[i+1]||items[i-1])?.id;
+    await refresh();
+    if(inTab(r)){currentId=r.id;render();}
+    if(action==='dismiss')message('Set aside · '+r.name+'. Nothing was deleted.',false,button('Undo',act(r,'restore')));
+  };}
+
+  function inspect(r){
+    if(!r){detail.append(text(tab==='Inbox'?'Choose an arrival to inspect the file, audition it and review possible matches.':'Nothing here yet.','stEmpty'));return;}
     detail.append(node('h2','',r.name),text([r.origin,(r.size/1048576).toFixed(1)+' MB',new Date(r.at).toLocaleString()].join(' · ')));
-    function act(action){return async()=>{
-      await save();await api('action',{...identity(r),action});picks.delete(r.id);await refresh();
-    };}
     if(r.state==='waiting'){detail.append(text('Verifying the file and preparing a 320 kbps preview…','stEmpty'));return;}
-    if(r.state==='dismissed'){detail.append(line(button('Restore to inbox',act('restore'))));return;}
+    if(r.state==='dismissed'){detail.append(line(button('Restore to inbox',act(r,'restore'))));return;}
     if(r.state==='archived'){detail.append(text('The approved record is no longer in the current catalog.'));return;}
-    if(r.state==='error'){detail.append(text(r.error,'error'),line(button('Retry',act('retry')),button('Set aside',act('dismiss'))));return;}
-    const player=node('audio');player.controls=true;player.preload='none';
-    player.src=r.uid?mediaUrl('play',r.uid):'/stage/play/'+r.id;
-    player.onplay=()=>audio.pause();detail.append(player);
+    if(r.state==='error'){detail.append(text(r.error,'error'),line(button('Retry',act(r,'retry')),button('Set aside',act(r,'dismiss'))));return;}
+    const src=r.uid?mediaUrl('play',r.uid):'/stage/play/'+r.id;
+    if(player?.dataset.src!==src){
+      player?.pause();
+      player=node('audio');player.controls=true;player.preload='none';player.src=src;player.dataset.src=src;
+      player.onplay=()=>audio.pause();
+    }
+    // Reattached in the same task, so a redraw does not interrupt the audition.
+    detail.append(player);
     if(r.state==='admitted'){
-      const d=filing(r),picker=playlistPicker(d,()=>{picks.add(r.id);list();},false);
-      detail.append(heading('Approved on server'),text('Start dj on this Mac. Use the Sync desk to sync, prepare an import and check your Rekordbox XML export.'),
-        line(button('Open Rekordbox prep on this Mac',()=>window.open('http://127.0.0.1:8789/rekordbox','_blank','noopener,noreferrer'),'primary')),
+      const target={playlists:plan(r)},slot=node('div'),edited=node('div');
+      const picker=playlistPicker(target,()=>{file(r,target.playlists);list();regroup();note();},false);
+      function note(){
+        edited.replaceChildren();
+        if(filings.has(r.id))edited.append(line(text('Edited here. Not in the catalog until you approve the filing.','stWarn'),
+          tap('Discard filing edits',()=>{filings.delete(r.id);picked.Admitted.delete(r.id);stash();render();})));
+      }
+      regroup=()=>slot.replaceChildren(batchFiling());
+      regroup();note();
+      detail.append(slot,heading('Approved on server'),text('Start dj on this Mac. Use the Sync desk to sync, prepare an import and check your Rekordbox XML export.'),
+        line(tap('Open Rekordbox prep on this Mac',()=>window.open('http://127.0.0.1:8789/rekordbox','_blank','noopener,noreferrer'),'primary')),
         text('Confirm your cue points and beat grid in Rekordbox. Remove import / new batch below when filing. This changes catalog playlists only.'),
-        picker.block,heading('Libsync tags'),input(d.labels,'Comma-separated labels',value=>{d.labels=value;picks.add(r.id);list();}),
-        text('Filing drafts last until you refresh or leave prep. Native removals require separate review.'));
+        picker.block,heading('Libsync tags'),input(filings.get(r.id)?.labels??hubLabels(r),'Comma-separated labels',value=>{file(r,null,value);list();note();}),
+        edited,text('Filing edits stay in this browser tab until you approve them. Native removals require separate review.'));
       detail.append(heading('Native verification'),text(data.active?'Active Mac · '+data.active:data.offered?'Handoff offered by '+data.offered:'No active Mac'));
       if(!r.devices?.length)detail.append(text('No verified Rekordbox export yet.'));
       for(const record of r.devices||[]){
@@ -236,45 +651,152 @@ function stagingPanel(){
         if(record.late.length)detail.append(text('Review '+record.late.join(', ')+' for CDJ-2000NXS playback.','error'));
         if(record.current&&record.active){
           for(const p of record.playlists){
-            if(!r.memberships.some(x=>join(x)===join(p))){
-              detail.append(line(button('Add native playlist · '+join(p),()=>picker.add(p))));
-            }
+            if(!holds(target.playlists,p))detail.append(line(tap('Add native playlist · '+join(p),()=>{picker.add(p);render();})));
           }
         }
       }
       return;
     }
-    const d=r.draft,m=r.meta,grid=node('div','stGrid'),picker=playlistPicker(d,changed,true);
-    const source=m.source;
+    const d=r.draft,m=r.meta,source=m.source,grid=node('div','stGrid'),todo=node('div'),slot=node('div');
+    const picker=playlistPicker(d,changed,true);
+    const second=()=>check('Keep a second copy if audio matches another track',d.allowDuplicate,v=>{d.allowDuplicate=v;changed();});
+    if(r.theirs){
+      const differs=[...new Set([...Object.keys(d.fields),...Object.keys(r.theirs.fields)])].filter(k=>(d.fields[k]||'')!==(r.theirs.fields[k]||'')).map(k=>labels[k]||k);
+      for(const [k,label] of Object.entries(parts))if(canon(d[k]||0)!==canon(r.theirs[k]||0))differs.push(label);
+      const box=node('div','stBatch');
+      box.append(text('Another device also changed this draft. Nothing was overwritten.'+(differs.length?' Differs in '+differs.join(', ')+'.':''),'error'),
+        line(button('Keep my edits',async()=>{
+          r.base=snap(r.theirs);delete r.theirs;
+          await persist(r);
+          render();message('Draft saved on the server.');
+        }),tap('Use the other version',()=>{
+          r.draft=r.theirs;r.base=snap(r.draft);
+          delete r.theirs;delete r.fault;delete r.retry;
+          render();message();
+        })));
+      detail.append(box);
+    }
     detail.append(text([Math.round(source.length)+' s',source.sampleRate+' Hz',source.bitrate+' kbps',
       source.copy?'Preserve MP3 audio':m.reused?'Reuse verified 320 kbps MP3':'Convert to 320 kbps MP3'].join(' · ')));
-    for(const note of m.warnings)detail.append(text(note,'error'));
-    if(r.duplicate)detail.append(text('Possible duplicate of '+r.duplicate,'error'));
-    detail.append(heading('Working filename'),input(d.name,'MP3 filename',val=>{d.name=val;changed();}),
-      heading('Metadata'),text('Edit the proposed values. Source tags appear below each field.'));
+    for(const warning of m.warnings)detail.append(text(warning,'error'));
+    const copy=r.duplicate||twin(r)?.name;
+    if(copy)detail.append(text((r.duplicate?'Possible duplicate of ':'Same audio as another arrival · ')+copy,'error'),second());
+    advise=()=>todo.replaceChildren(...issues(r).map(t=>text('Before review · '+t,'error')));
+    advise();
+    const name=input(d.name,'MP3 filename',val=>{d.name=val;changed();});
+    detail.append(todo,heading('Working filename'),line(name,tap('Use artist and title',()=>{
+      const clean=[d.fields.artist,d.fields.title].map(t=>(t||'').trim()).filter(Boolean).join(' - ').replace(/[\/\\\x00-\x1f]+/g,' ').replace(/\s+/g,' ').replace(/^\.+/,'').trim();
+      if(!clean)throw Error('Add an artist or title first.');
+      name.value=d.name=clean+'.mp3';changed();
+    })),heading('Metadata'),text('Edit the proposed values. Source tags appear below each field.'));
     for(const [key,title] of Object.entries(labels)){
-      const field=node('label','',title);
-      field.append(input(d.fields[key],title,value=>{d.fields[key]=value;changed();}));
+      const field=node('label','',title),box=input(d.fields[key],title,value=>{d.fields[key]=value;changed();});
+      if(key==='genre')box.setAttribute('list','stGenres');
+      field.append(box);
       if(m.original[key])field.append(node('small','','File · '+m.original[key]));
       grid.append(field);
     }
-    detail.append(grid,matches(r,picker),picker.block,artwork(r),
-      check('Keep a second copy if audio matches another track',d.allowDuplicate,v=>{d.allowDuplicate=v;changed();}));
+    regroup=()=>slot.replaceChildren(spread(r));
+    regroup();
+    detail.append(grid,matches(r,picker),picker.block,artwork(r),slot);
+    if(!copy)detail.append(second());
     if(m.losslessSource&&/\.(wav|wave|flac)$/i.test(r.name))detail.append(check('Request removal of the server source after native verification',d.deleteSource,v=>{d.deleteSource=v;changed();}));
-    detail.append(line(button('Set aside',act('dismiss'))),text('Saving a draft leaves your catalog and files unchanged.'));
-    detail.scrollTop=preserve?top:0;
+    detail.append(line(button('Set aside',act(r,'dismiss'))),text('Drafts save as you edit. Your catalog and files stay unchanged until you approve a batch.'));
+  }
+  function render(keep=false){
+    list();
+    const r=current(),stay=detail.dataset.row===(r?.id||'');
+    const held=(stay||keep)&&detail.contains(document.activeElement)?document.activeElement.getAttribute('aria-label'):null;
+    const top=stay?detail.scrollTop:0;
+    detail.dataset.row=r?.id||'';
+    advise=regroup=()=>{};
+    library();
+    detail.replaceChildren();
+    inspect(r);
+    detail.scrollTop=top;
+    if(held)[...detail.querySelectorAll('input,select')].find(el=>el.getAttribute('aria-label')===held)?.focus({preventScroll:stay});
+    if(!r||!eligible(r))player?.pause();
+  }
+
+  async function startReview(previousIds){
+    const filing=tab==='Admitted';
+    const ids=previousIds||targets().filter(r=>!filing||filings.has(r.id)).map(r=>r.id);
+    // A refresh can move a published draft to another tab and focus its neighbor.
+    // Rebuild the preview only for the original receipts, never for that neighbor.
+    function batch(){
+      const records=ids.map(byId);
+      if(records.some(r=>!r||!eligible(r)||!inTab(r)||r.theirs||(filing&&!filings.has(r.id)))){
+        render();
+        throw Error('The selected tracks changed on another device. Check your selection and review again.');
+      }
+      return records;
+    }
+    let result;
+    if(filing){
+      result=await again(()=>{
+        const edits=batch();
+        if(!edits.length)throw Error('No filing changes to review. Change a playlist or tag first.');
+        return api('filing',{revision:data.revision,edits:edits.map(r=>{
+          const e=filings.get(r.id);
+          return {uid:r.uid,playlists:plan(r),...(e.labels===undefined?{}:{labels:e.labels})};
+        })});
+      });
+    }else{
+      const items=batch(),bad=problems(items);
+      if(bad.size){
+        const first=byId(bad.keys().next().value),ready=items.filter(r=>!bad.has(r.id));
+        if(currentId!==first.id){currentId=first.id;render();}
+        message((items.length>1?bad.size+' of '+items.length+' selected need attention. ':'')+named(first)+' · '+bad.get(first.id)[0]+'.',true,
+          ...(ready.length?[button('Review the '+ready.length+' ready',async()=>{
+            for(const id of bad.keys())picked.Inbox.delete(id);
+            await startReview();
+          })]:[]));
+        return;
+      }
+      for(const r of items){
+        try{await persist(r);}
+        catch(e){
+          if(currentId!==r.id){currentId=r.id;render();}
+          throw Error(named(r)+' could not be saved · '+e.message);
+        }
+      }
+      result=await again(()=>api('preview',{picks:batch().map(identity)}));
+    }
+    review={...result,filing,ids};
+    drawReview();
+  }
+  function leave(id){
+    review=null;
+    if(id)currentId=id;
+    render();message();schedule();
   }
   function drawReview(){
-    const isFiling=tab==='Admitted';
-    panel.replaceChildren(node('h2','',review.changes.length+' tracks · revision '+review.revision),
+    const n=review.changes.length,filing=review.filing,count=fn=>review.changes.filter(fn).length;
+    const say=facts=>facts.filter(x=>x[0]).map(x=>x[0]+' '+x[1]).join(' · ');
+    panel.replaceChildren(node('h2','',plural(n,'track')+' · revision '+review.revision),
       text('One catalog revision. Rekordbox import and source cleanup are separate steps.'));
+    if(!filing){
+      const facts=say([[count(c=>!c.copy&&!c.reused),'converted to 320 kbps MP3'],[count(c=>!c.spotify),'without a Spotify decision']]);
+      const removals=count(c=>c.deleteSource),duplicates=count(c=>c.duplicate);
+      const cautions=[removals?'Removal requested for '+plural(removals,'lossless source')+' after verification':'',
+        duplicates?plural(duplicates,'duplicate recording'):''].filter(Boolean).join(' · ');
+      if(facts)panel.append(text(facts));
+      if(cautions)panel.append(text(cautions,'error'));
+    }
     for(const c of review.changes){
-      const article=node('article');article.append(heading(c.name));
-      if(isFiling){
-        article.append(text('Before · '+c.before.map(join).join(', ')),text('After · '+(c.after.map(join).join(', ')||'No playlists'),''),
-          text('Labels · '+(c.oldLabels||'—')+' → '+(c.labels||'—'),''));
+      const r=filing?data.items.find(x=>x.uid===c.uid):byId(c.id),article=node('article'),head=line(heading(c.name));
+      if(r){
+        head.append(tap(filing?'Edit filing':'Edit draft',()=>leave(r.id)));
+        if(n>1)head.append(button('Remove from batch',async()=>{
+          picks().delete(r.id);review=null;
+          try{await startReview();}finally{if(!review)render();}
+        }));
+      }
+      article.append(head);
+      if(filing){
+        article.append(text('Before · '+(c.before.map(join).join(', ')||'No playlists')),text('After · '+(c.after.map(join).join(', ')||'No playlists'),''),
+          text('Labels · '+(c.oldLabels||'—')+(c.oldLabels===c.labels?' · unchanged':' → '+(c.labels||'—')),''));
       }else{
-        const r=data.items.find(item=>item.id===c.id);
         article.append(text(c.original+' → '+c.name+' · '+(c.copy?'Preserve audio':c.reused?'Reuse verified MP3':'Convert to 320 kbps MP3')));
         for(const k of new Set([...Object.keys(c.before),...Object.keys(c.fields)])){
           const before=c.before[k]||'',after=c.fields[k]||'';
@@ -284,8 +806,8 @@ function stagingPanel(){
         article.append(text('Spotify · '+(linked?linked.artist+' · '+linked.title+' · ':'')+(c.spotify||'Unresolved'),''),
           text('Add to · '+c.playlists.map(join).join(', '),'stSuccess'));
         const images=line(text('Artwork · '+c.art,''));
-        if(r.hasArt)images.append(picture(r,'front','Source'));
-        if(c.art==='replace')images.append(picture(r,'replacement','Approved copy'));
+        if(r?.hasArt)images.append(picture(r,'front','Source'));
+        if(r&&c.art==='replace')images.append(picture(r,'replacement','Approved copy'));
         article.append(images);
         if(c.duplicate)article.append(text('Duplicate of '+c.duplicate,'error'));
         for(const w of c.warnings)article.append(text(w,'error'));
@@ -295,108 +817,184 @@ function stagingPanel(){
     }
     panel.scrollTop=0;buttons();
   }
-  function schedule(){
-    clearTimeout(timer);
-    if(!win.open||review)return;
-    const waiting=data.items.some(r=>r.state==='waiting');
-    timer=setTimeout(async()=>{
-      if(busy||review||!win.open){schedule();return;}
-      if(!dirty&&!filings.size&&current()?.state!=='review'&&tab==='Inbox'){job(refresh);return;}
-      try{
-        const latest=await api('status');
-        if(busy||review||!win.open)return;
-        const old=new Map(data.items.map(r=>[r.id,r]));
-        let changed=false;
-        for(const r of latest.items){
-          const prior=old.get(r.id);
-          if(!prior){data.items.unshift(r);changed=true;}
-          else if(prior.state==='waiting'&&r.state!=='waiting'){Object.assign(prior,r);changed=true;}
-        }
-        if(changed){list();message('New arrivals available. Your draft is unchanged.');}
-      }catch{message('Unable to check new arrivals. Refresh to retry.',true);}
-      schedule();
-    },waiting?2400:15000);
-  }
-  async function refresh(){
-    await save();clearTimeout(timer);
-    const result=await api('status');
-    if(!catalog||catalog.revision!==result.revision||catalog.offline)showCatalog(await request('/catalog'));
-    data=result;
-    filings.clear();
-    const items=visibleRows();
-    if(!items.some(x=>x.id===currentId))currentId=items[0]?.id;
-    for(const k of picks)if(!data.items.some(r=>r.id===k&&eligible(r)))picks.delete(k);
-    $('intakeCount').textContent=String(data.items.filter(r=>tabs.Inbox.includes(r.state)).length);
-    render();schedule();if(data.warning)message(data.warning,true);
+
+  // Open the tab that holds a linked arrival, whatever its state is now.
+  function locate(receipt){
+    const match=byId(receipt),home=match&&Object.keys(tabs).find(name=>inTab(match,name));
+    if(home){seen[tab]=currentId;tab=home;}
+    currentId=home?receipt:null;anchor=-1;$('stSearch').value='';
+    render();
+    if(!home)message('That arrival is unavailable. Choose another track.',true);
+    else rows.querySelector('.current')?.scrollIntoView({block:'nearest'});
   }
   async function open(receipt){
-    if(win.open)return;
+    const linked=typeof receipt==='string';
+    if(win.open){if(linked&&!busy&&!review){flush();locate(receipt);}return;}
     if($('slDialog').open)$('slDialog').close();
     win.showModal();
     await job(async()=>{
       message('Loading staging…');
-      sp=await request('/spotify/results').catch(()=>null);
-      message();await refresh();
-      if(typeof receipt==='string'){
-        const match=data.items.find(r=>r.id===receipt);
-        const destination=match&&Object.keys(tabs).find(key=>tabs[key].includes(match.state));
-        currentId=destination?receipt:null;
-        if(destination)tab=destination;
-        $('stSearch').value='';picks.clear();render();
-        if(!destination)message('That arrival is unavailable. Choose another track.',true);
-        else rows.querySelector('.current')?.scrollIntoView({block:'nearest'});
-      }
+      const [found,result]=await Promise.all([request('/spotify/results').catch(()=>null),flush().then(sync)]);
+      sp=found;
+      message();
+      if(linked)locate(receipt);else render();
+      schedule();settle(result);
     });
   }
-  async function upload(files){
-    await save();
-    const tracks=Array.from(files).filter(f=>!f.name.startsWith('.')&&/\.(zip|mp3|wav|wave|flac|aiff?|m4a|aac|ogg|opus|alac)$/i.test(f.name));
-    if(!tracks.length)throw Error('Choose audio files, a folder with audio, or a ZIP.');
-    const batch=crypto.randomUUID();let added=0,dups=0;
-    tab='Inbox';$('stSearch').value='';picks.clear();currentId=null;
-    for(const [i,file] of tracks.entries()){
-      message('Uploading '+(i+1)+' / '+tracks.length+' · '+file.name);
-      const result=await api('upload?'+new URLSearchParams({name:file.name,batch}),file);
-      for(const r of result){if(r.duplicate)dups++;else{added++;currentId??=r.id;}}
-    }
-    await refresh();message(added+' staged · '+dups+' previously received');
+  function show(name){
+    flush();
+    seen[tab]=currentId;tab=name;anchor=-1;$('stSearch').value='';
+    const back=byId(seen[name]);
+    currentId=back&&inTab(back)?back.id:visibleRows()[0]?.id;
+    render();schedule();
   }
+
+  function progress(){
+    $('stStop').hidden=!sending;
+    $('stDropTitle').textContent=sending?'Uploading '+(sending.done+1)+' of '+(sending.done+queue.length+1):DROP;
+    $('stHint').textContent=sending?sending.name+' · You can keep reviewing.':IDLE;
+  }
+  // Uploads run beside review. One bad file never stops the rest of a batch.
+  async function pump(){
+    if(sending)return;
+    const batch=crypto.randomUUID(),from=currentId,failed=[];
+    let added=0,dups=0,stopped=0,first;
+    sending={done:0};
+    schedule();
+    while(queue.length){
+      const upload=queue.shift();
+      sending.name=upload.name;sending.stop=new AbortController();progress();buttons();
+      try{
+        const staged=await api('upload?'+new URLSearchParams({name:upload.name,batch}),upload,{signal:sending.stop.signal});
+        for(const r of staged){if(r.duplicate)dups++;else{added++;first??=r.id;}}
+      }catch(e){
+        if(e.aborted){stopped=queue.length+1;queue.length=0;break;}
+        failed.push({upload,why:e.message});
+      }
+      sending.done++;
+      if(busy||review)continue;
+      try{
+        const {redraw}=await sync();
+        // Open the first new arrival unless the reviewer has moved on or is typing.
+        if(first&&byId(first)&&currentId===from&&tab==='Inbox'&&!detail.contains(document.activeElement)){currentId=first;first=null;render();}
+        else if(!review){if(redraw)render();else list();}
+      }catch{}
+    }
+    sending=null;progress();buttons();schedule();
+    const note=[added+' staged',dups&&dups+' previously received',stopped&&stopped+' cancelled',
+      failed.length&&failed.length+' failed · '+failed.slice(0,3).map(x=>x.upload.name+' ('+x.why+')').join(', ')+(failed.length>3?' …':'')].filter(Boolean).join(' · ');
+    if(win.open)message(note,!!failed.length,...(failed.length?[tap('Retry failed',()=>{message();enqueue(failed.map(x=>x.upload));})]:[]));
+    else notify('Staging · '+note,!!failed.length);
+  }
+  function enqueue(files){
+    const tracks=files.filter(f=>!f.name.startsWith('.')&&AUDIO.test(f.name));
+    if(!tracks.length){message('Choose audio files, a folder with audio, or a ZIP.',true);return;}
+    queue.push(...tracks);
+    if(tab!=='Inbox')show('Inbox');
+    else if($('stSearch').value){$('stSearch').value='';list();}
+    progress();pump();
+  }
+  // Entries must be read before the drop event returns. Folders are walked afterwards.
+  async function dropped(transfer){
+    const plain=[...transfer.files];
+    let entries=[];
+    try{entries=[...transfer.items].map(i=>i.webkitGetAsEntry?.()).filter(Boolean);}catch{}
+    if(!entries.some(e=>e.isDirectory))return plain;
+    const out=[];
+    async function walk(entry){
+      if(entry.isFile){out.push(await new Promise((ok,no)=>entry.file(ok,no)));return;}
+      const reader=entry.createReader();
+      for(;;){
+        const group=await new Promise((ok,no)=>reader.readEntries(ok,no));
+        if(!group.length)break;
+        for(const e of group)await walk(e);
+      }
+    }
+    for(const e of entries)await walk(e);
+    return out;
+  }
+
   for(const [b,id] of [['stBrowse','stFiles'],['stBrowseFolder','stFolder']]){
-    $(b).onclick=()=>$(id).click();$(id).onchange=()=>{const files=[...$(id).files];$(id).value='';if(files.length)job(()=>upload(files));};
+    $(b).onclick=()=>$(id).click();$(id).onchange=()=>{const files=[...$(id).files];$(id).value='';if(files.length)enqueue(files);};
   }
   const drop=$('stDrop');
   win.ondragover=e=>{e.preventDefault();if(!review)drop.classList.add('overFile');};
   win.ondragleave=()=>drop.classList.remove('overFile');
-  win.ondrop=e=>{e.preventDefault();drop.classList.remove('overFile');const files=[...e.dataTransfer.files];if(!review)job(()=>upload(files));};
-  for(const name in tabs)$('st'+name).onclick=()=>job(async()=>{
-    await save();tab=name;picks.clear();$('stSearch').value='';currentId=visibleRows()[0]?.id;render();schedule();
-  });
-  $('stSearch').oninput=list;
-  $('stSave').onclick=()=>job(async()=>{await save();list();message('Draft saved on the server.');});
+  win.ondrop=e=>{
+    e.preventDefault();drop.classList.remove('overFile');
+    if(!review)dropped(e.dataTransfer).then(enqueue,()=>message('Unable to read the dropped folder. Use Folder instead.',true));
+  };
+  $('stStop').onclick=()=>sending?.stop?.abort();
+  for(const name in tabs)$('st'+name).onclick=()=>show(name);
+  $('stSearch').oninput=()=>{anchor=-1;list();};
+  async function saveNow(){
+    const left=await flush();
+    if(!left.length){message('Draft saved on the server.');return;}
+    if(!left.includes(current())){currentId=left[0].id;render();}
+    message(plural(left.length,'draft')+' not saved · '+named(left[0])+' · '+reason(left[0])+'.',true);
+  }
+  $('stSave').onclick=()=>job(saveNow);
   $('stRefresh').onclick=()=>job(async()=>{sp=await request('/spotify/results').catch(()=>null);await refresh();});
   $('stAll').onclick=()=>{
-    const items=visibleRows().filter(eligible),add=items.some(r=>!picks.has(r.id));
-    for(const r of items)add?picks.add(r.id):picks.delete(r.id);list();
+    const set=picks(),items=visibleRows().filter(eligible),add=items.some(r=>!set.has(r.id));
+    for(const r of items)add?set.add(r.id):set.delete(r.id);
+    list();regroup();
   };
-  $('stReview').onclick=()=>job(async()=>{
-    await save();const items=data.items.filter(r=>picks.has(r.id));
-    review=tab==='Admitted'?await api('filing',{revision:data.revision,edits:items.map(filing)}):await api('preview',{picks:items.map(identity)});
-    drawReview();
-  });
-  $('stReturn').onclick=()=>{review=null;buttons();message();schedule();};
+  $('stReview').onclick=()=>job(startReview);
+  $('stReturn').onclick=()=>leave();
   $('stCommit').onclick=()=>job(async()=>{
     message('Verifying batch…');
-    const result=await api(tab==='Admitted'?'file':'commit',{token:review.token});
-    review=null;picks.clear();tab='Admitted';$('stSearch').value='';currentId=null;
-    await refresh();message('Saved revision '+result.revision+' · Open the Sync desk on your active Mac.');
+    const filing=review.filing,n=review.changes.length;
+    let result;
+    try{result=await api(filing?'file':'commit',{token:review.token});}
+    catch(e){
+      if(e.status!==409)throw e;
+      // Never approve a preview the reviewer has not seen. Show what it is now.
+      const ids=review.ids;
+      review=null;
+      try{await sync();await startReview(ids);}finally{if(!review)render();}
+      if(review)message('The batch changed before approval. Check the updated preview, then approve again.',true);
+      return;
+    }
+    if(filing)for(const id of review.ids)picked.Admitted.delete(id);
+    else for(const c of review.changes)picked.Inbox.delete(c.id);
+    review=null;
+    if(!filing){seen.Inbox=undefined;tab='Admitted';$('stSearch').value='';currentId=undefined;}
+    await refresh();
+    const waiting=data.items.filter(r=>inTab(r,'Inbox')).length;
+    message('Saved revision '+result.revision+' · '+(filing?plural(n,'track')+' filed.':'Open the Sync desk on your active Mac.'+(waiting?' '+waiting+' still in the inbox.':'')));
   });
-  function close(){job(async()=>{await save();review=null;clearTimeout(timer);win.close();});}
+  win.addEventListener('keydown',e=>{
+    if(e.isComposing||busy)return;
+    const cmd=e.metaKey||e.ctrlKey,key=e.key.toLowerCase(),arrow=key==='arrowdown'||key==='arrowup';
+    if(cmd&&key==='s'){e.preventDefault();if(!review&&tab==='Inbox')job(saveNow);}
+    else if(cmd&&key==='enter'){e.preventDefault();if(!review&&!$('stReview').hidden&&!$('stReview').disabled)job(startReview);}
+    else if(!review&&arrow&&!cmd&&(e.altKey||(e.target.tagName==='BUTTON'&&rows.contains(e.target)))){
+      e.preventDefault();step(key==='arrowdown'?1:-1,rows.contains(e.target));
+    }
+  });
+  function close(){if(!busy)win.close();}
   $('stClose').onclick=close;win.oncancel=e=>{e.preventDefault();close();};
+  // Also reached when the browser closes the dialog itself, so nothing here may block.
+  win.addEventListener('close',()=>{
+    review=null;clearTimeout(timer);player?.pause();buttons();
+    flush().then(left=>{
+      // Spotify compares against the saved drafts. A close event alone can race that save.
+      if(!win.open)win.dispatchEvent(new Event('staging-settled'));
+      if(left.length&&!win.open)notify(plural(left.length,'staging draft')+' not saved · '+reason(left[0])+'. Reopen Staging to finish.',true);
+    });
+    if(sending)schedule();
+  });
+  window.addEventListener('beforeunload',e=>{
+    if(sending||filings.size||data.items.some(dirty)){e.preventDefault();e.returnValue=true;}
+  });
+  document.addEventListener('visibilitychange',()=>{if(document.hidden&&data.items.some(dirty))flush(true);});
+  unstash();
   for(const id of ['intakeMobile','intakeOpen','intakeDownloads']){$(id).hidden=false;$(id).onclick=open;}
   window.addEventListener('staging-open',e=>open(e.detail));
   function route(){
     const match=/^#staging(?:\/([a-f0-9]{64}))?$/.exec(location.hash);
-    if(match&&!win.open)open(match[1]);
+    if(match&&(match[1]||!win.open))open(match[1]);
   }
   route();
   window.addEventListener('hashchange',route);

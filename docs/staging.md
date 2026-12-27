@@ -10,7 +10,9 @@ track or a native playlist member.
 1. Add your own audio, a folder of audio files, or an album ZIP. The server
    also checks successful, complete transfers in the configured inbox.
    It ignores incomplete downloads and untracked files. A repeated file
-   with identical bytes returns the same receipt. **Set aside** is reversible.
+   with identical bytes returns the same receipt. Keep reviewing during an
+   upload. Cancel stops the remaining queue. Retry failed files without
+   resending successful ones. **Set aside** is reversible.
 2. Listen to the working MP3. Check the mix, version, artist, title,
    release, year and filename. Choose a unique flat MP3 name. Source tags
    appear under the proposed values. Keep separate edits and remixes distinct.
@@ -24,11 +26,22 @@ track or a native playlist member.
    Search sends the current artist and title. **Fetch cover** requests one
    release from the [Cover Art Archive](https://musicbrainz.org/doc/Cover_Art_Archive/API).
    Check the edition. A release may have no cover. These operations only
-   update a draft. Save before leaving the page or switching devices.
-5. Select arrivals with the checkboxes. **Review batch** shows the proposed
-   changes, including the cleanup request. **Approve batch** publishes one
-   catalog revision. Stale drafts and approvals require another review.
-   Verify the new entries in **import / new batch** under Library.
+   update a draft. Wait for **Saved** before leaving or switching devices.
+   If both Macs edited a draft, choose which version to keep. Check that
+   the cover is still the one you want before uploading a replacement.
+5. Choose **Review this track** on the open arrival, or use the checkboxes
+   and **Review batch**. Check the artist, title, playlists, art and any
+   source removal requests. Edit a draft or remove it from the preview to
+   defer it. **Approve batch** publishes one catalog revision. Stale
+   approvals require a new review. Verify the entries in **import / new
+   batch** under Library.
+
+Shift-click a checkbox to select a range. With several tracks selected,
+use the open track to copy shared release fields, tags or playlist
+destinations to the other drafts. By default, existing field values stay
+intact. Use Option/Alt and the up or down arrow to move between tracks.
+Command/Ctrl-S saves drafts and Command/Ctrl-Enter opens review. Only
+the approval button publishes changes.
 
 A compliant 320 kbps stereo MP3 at 44.1 or 48 kHz keeps its audio packets.
 Other supported audio is encoded to 320 kbps stereo at 44.1 kHz. This
@@ -90,9 +103,12 @@ Follow **File in Staging** on a verified track in the Mac helper to open
 that arrival directly. You can also use **Staging → Rekordbox prep**
 on the hub to review the last native
 receipt, add destinations, accept extra native memberships individually,
-or remove staging membership when you finish. Review and approve filing
-before refreshing. Filing edits stay in the page until approved. They
-change catalog membership and labels without removing audio. Repeat the
+or remove staging membership when you finish. Select multiple tracks to
+file them together. Pending filing changes stay in this browser tab
+through refreshes when session storage is available. Review the updated
+destinations after a change on the other Mac. Approve or discard these
+edits before switching devices. Approval changes catalog membership and
+labels without removing audio. Repeat the
 assisted import and manually reconcile any native removals. The original
 playlist index is immutable. Approved membership changes live in versioned
 track records and follow the portable catalog backup.

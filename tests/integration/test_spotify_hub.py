@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import threading
 import time
 from contextlib import contextmanager
@@ -455,13 +456,32 @@ def test_spotify_browser(tmp_path, fake):
         page.locator("#slRefresh").click()
         expect(page.locator("#slList")).to_contain_text("Awaiting intake")
         inbox = Staging(hub)
-        inbox.receive("The right file.mp3", io.BytesIO(b"sample"), 6, transfer=completed["id"])
+        if shutil.which("ffmpeg"):
+            from libsync.lab import tone
+
+            wav = tmp_path / "Sample - Wanted.wav"
+            tone(wav, 450)
+            with wav.open("rb") as audio:
+                inbox.receive(wav.name, audio, wav.stat().st_size, transfer=completed["id"])
+            assert inbox.process_one()
+        else:
+            inbox.receive("Sample - Wanted.wav", io.BytesIO(b"sample"), 6, transfer=completed["id"])
         inbox.receive("Fast.mp3", io.BytesIO(b"other"), 5)
         page.locator("#slRefresh").click()
         page.get_by_role("button", name="Open Fast.mp3 in Staging").click()
-        expect(page.locator("#stInspect")).to_contain_text("The right file.mp3")
+        expect(page.locator("#stInspect")).to_contain_text("Sample - Wanted.wav")
         expect(page.locator("#slDialog")).to_be_hidden()
+        if shutil.which("ffmpeg"):
+            page.get_by_placeholder("Search cached artist or title").fill("Wanted")
+            page.locator("#stInspect").get_by_role("button", name="Link", exact=True).click()
         page.locator("#stClose").click()
+        if shutil.which("ffmpeg"):
+            # The shared results must reload after the final save, even when closing immediately.
+            page.get_by_text("In staging · Review ›", exact=True).click()
+            page.locator("#stInspect").get_by_role("button", name="Clear", exact=True).click()
+            page.locator("#stClose").click()
+            expect(page.locator(".slTrack")).to_contain_text("Search Soulseek")
+            assert hub.state()["revision"] == 1
         worker.queue[0] = dict(completed, id=str(uuid4()), endedAt=None)
         expect(page.locator("#spSearch")).to_have_value("Want")
         expect(page.locator("#spFilter")).to_have_value(B)

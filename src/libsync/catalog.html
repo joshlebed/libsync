@@ -343,9 +343,10 @@ textarea { resize:vertical }
     <button id="stClose" class="push" aria-label="Close staging">×</button>
   </div>
   <div id="stDrop" class="stBar">
-    <div><b>Drop audio or a ZIP here</b><div class="sub">Server downloads arrive automatically. Originals stay intact during review.</div></div>
+    <div role="status"><b id="stDropTitle">Drop audio, a folder or a ZIP here</b><div class="sub" id="stHint">Server downloads arrive automatically. Originals stay intact during review.</div></div>
     <input id="stFiles" type="file" multiple hidden>
     <input id="stFolder" type="file" webkitdirectory multiple hidden>
+    <button id="stStop" class="push" hidden>Cancel upload</button>
     <button id="stBrowse" class="push">Add files</button>
     <button id="stBrowseFolder">Folder</button>
   </div>
@@ -359,13 +360,15 @@ textarea { resize:vertical }
   </div>
   <div id="stPreview" hidden></div>
   <div class="stBar" id="stActions">
-    <button id="stAll">Select visible</button>
+    <button id="stAll" title="Shift-click a checkbox to select a range">Select visible</button>
     <span id="stSelection" class="sub"></span>
-    <button id="stSave" class="push">Save draft</button>
-    <button id="stReview" class="primary">Review batch</button>
+    <small id="stHelp">Alt ↑ ↓ Previous or next · ⌘ / Ctrl S Save · ⌘ / Ctrl Enter Review</small>
+    <button id="stSave" title="Drafts save as you edit. Save now with ⌘ / Ctrl S">Saved</button>
+    <button id="stReview" class="primary" title="Preview every change before approving (⌘ / Ctrl Enter)">Review batch</button>
     <button id="stReturn" hidden>Back to drafts</button>
     <button id="stCommit" class="primary push" hidden>Approve batch</button>
   </div>
+  <datalist id="stGenres"></datalist>
 </dialog>
 <script src="/staging.js"></script>
 <script src="/soulseek.js"></script>

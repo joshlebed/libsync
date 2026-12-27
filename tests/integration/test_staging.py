@@ -6,6 +6,7 @@ import os
 import shutil
 import threading
 import zipfile
+from contextlib import contextmanager
 
 import pytest
 import requests
@@ -208,17 +209,19 @@ def test_routes(tmp_path, monkeypatch):
         assert hub.state()["revision"] == 0
 
 
-@media
-@pytest.mark.skipif(
+browser = pytest.mark.skipif(
     os.getenv("LIBSYNC_BROWSER_TEST") != "1", reason="requires Chromium + PostgreSQL"
 )
-def test_browser_upload_and_approval(tmp_path):
-    from playwright.sync_api import expect, sync_playwright
+GUARDED = "() => !window.dispatchEvent(new Event('beforeunload', {cancelable: true}))"
+
+
+@contextmanager
+def session(tmp_path):
+    """One Chromium page on the trusted origin of a disposable hub with a running intake."""
+    from playwright.sync_api import sync_playwright
     from test_spotify_hub import library
     from test_sync_browser import cluster
 
-    f = tmp_path / "Artist - Song.wav"
-    tone(f, 500)
     with cluster() as dsn, sync_playwright() as pw:
         hub = library(tmp_path / "test", dsn)
         server = catalog.browser_server(hub, HOST, OWNER)
@@ -226,7 +229,7 @@ def test_browser_upload_and_approval(tmp_path):
             stop = threading.Event()
             worker = threading.Thread(target=server.staging.run, args=(stop,), daemon=True)
             worker.start()
-            browser = pw.chromium.launch(channel=os.getenv("LIBSYNC_BROWSER_CHANNEL"))
+            chromium = pw.chromium.launch(channel=os.getenv("LIBSYNC_BROWSER_CHANNEL"))
             errors = []
 
             def route(r):
@@ -256,43 +259,323 @@ def test_browser_upload_and_approval(tmp_path):
                 )
 
             try:
-                page = browser.new_page(
+                page = chromium.new_page(
                     viewport={"width": 1200, "height": 800}, service_workers="block"
                 )
                 page.set_default_timeout(8000)
                 page.on("pageerror", lambda exc: errors.append(str(exc)))
                 page.route("**/*", route)
-                page.goto(ORIGIN + "/#staging")
-                expect(page.locator("#stRows")).to_contain_text("No matching arrivals")
-                page.locator("#stFiles").set_input_files(str(f))
-                expect(page.locator("#stInspect")).to_contain_text("Metadata")
-                page.locator('#stInspect input[aria-label="Year"]').fill("2025")
-                page.locator('#stInspect input[aria-label="Libsync tags"]').fill("Early")
-                page.locator('#stInspect select[aria-label="Add playlist"]').select_option(index=1)
-                page.locator("#stSave").click()
-                expect(page.locator("#stAlert")).to_contain_text("Draft saved")
-                page.locator("#stAll").click()
-                page.locator("#stReview").click()
-                expect(page.locator("#stPreview")).to_contain_text("2025")
-                expect(page.locator("#stPreview")).to_contain_text("Crates / Morning")
-                assert hub.state()["revision"] == 1
-                page.locator("#stCommit").click()
-                expect(page.locator("#stInspect")).to_contain_text("Approved on server")
-                assert hub.state()["revision"] == 2
-                page.locator("#stInspect").get_by_text("import / new batch ×", exact=True).click()
-                page.locator("#stReview").click()
-                expect(page.locator("#stPreview")).to_contain_text("After · Crates / Morning")
-                page.locator("#stCommit").click()
-                expect(page.locator("#stAlert")).to_contain_text("Saved revision 3")
-                page.set_viewport_size({"width": 390, "height": 820})
-                for selector in ["#intake", "#stInspect", "#stActions"]:
-                    assert page.locator(selector).evaluate("e=>e.scrollWidth<=e.clientWidth+1")
-                page.locator("#stClose").click()
-                page.locator("#intakeMobile").click()
-                expect(page.locator("#intake")).to_be_visible()
-                assert not errors
+                yield page, server.staging, errors
             finally:
                 stop.set()
                 server.staging.wakeup.set()
                 worker.join(3)
-                browser.close()
+                chromium.close()
+
+
+def field(page, name):
+    return page.locator(f'#stInspect input[aria-label="{name}"]')
+
+
+@media
+@browser
+def test_browser_upload_and_approval(tmp_path):
+    from playwright.sync_api import expect
+
+    f = tmp_path / "Artist - Song.wav"
+    tone(f, 500)
+    with session(tmp_path) as (page, stage, errors):
+        hub = stage.hub
+        page.goto(ORIGIN + "/#staging")
+        expect(page.locator("#stRows")).to_contain_text("No matching arrivals")
+        page.locator("#stFiles").set_input_files(str(f))
+        expect(page.locator("#stInspect")).to_contain_text("Metadata")
+        field(page, "Year").fill("2025")
+        field(page, "Libsync tags").fill("Early")
+        page.locator('#stInspect select[aria-label="Add playlist"]').select_option(index=1)
+        page.locator("#stSave").click()
+        expect(page.locator("#stAlert")).to_contain_text("Draft saved")
+        page.locator("#stAll").click()
+        page.locator("#stReview").click()
+        expect(page.locator("#stPreview")).to_contain_text("2025")
+        expect(page.locator("#stPreview")).to_contain_text("Crates / Morning")
+        assert hub.state()["revision"] == 1
+        page.locator("#stCommit").click()
+        expect(page.locator("#stInspect")).to_contain_text("Approved on server")
+        assert hub.state()["revision"] == 2
+        page.locator("#stInspect").get_by_text("import / new batch ×", exact=True).click()
+        page.locator("#stReview").click()
+        expect(page.locator("#stPreview")).to_contain_text("After · Crates / Morning")
+        page.locator("#stCommit").click()
+        expect(page.locator("#stAlert")).to_contain_text("Saved revision 3")
+        page.set_viewport_size({"width": 390, "height": 820})
+        for selector in ["#intake", "#stInspect", "#stActions"]:
+            assert page.locator(selector).evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+        page.locator("#stClose").click()
+        page.locator("#intakeMobile").click()
+        expect(page.locator("#intake")).to_be_visible()
+        assert not errors
+
+
+@media
+@browser
+def test_browser_keeps_drafts(tmp_path):
+    from playwright.sync_api import expect
+
+    f = tmp_path / "Artist - Song.wav"
+    tone(f, 500)
+    with session(tmp_path) as (page, stage, errors):
+
+        def saved():
+            expect(page.locator("#stSave")).to_have_text("Saved")
+            return stage.status()["items"][0]["draft"]
+
+        def edit_elsewhere(genre):
+            row = stage.row(key)
+            row["draft"]["fields"]["genre"] = genre
+            stage.save_draft(key, row["version"], row["draft"])
+
+        page.goto(ORIGIN + "/#staging")
+        page.locator("#stFiles").set_input_files(str(f))
+        expect(page.locator("#stInspect")).to_contain_text("Metadata")
+        key = stage.status()["items"][0]["id"]
+        # Typing is saved without a click, and leaving early is guarded until it lands.
+        field(page, "Year").fill("2025")
+        assert page.evaluate(GUARDED)
+        assert saved()["fields"]["year"] == "2025"
+        assert not page.evaluate(GUARDED)
+        # Edits made after an earlier save must reach the hub too.
+        field(page, "Year").fill("2024")
+        field(page, "Genre").fill("House")
+        assert saved()["fields"] | {"year": "2024", "genre": "House"} == saved()["fields"]
+        # A version moved by the hub alone is not a conflict.
+        with stage.lock:
+            stage._save(stage.row(key))
+        field(page, "Album").fill("Night Tools")
+        assert saved()["fields"]["album"] == "Night Tools"
+        expect(page.locator("#stInspect")).not_to_contain_text("Another device")
+        # A real conflict overwrites neither side until the reviewer chooses.
+        edit_elsewhere("Techno")
+        field(page, "Year").fill("2022")
+        expect(page.locator("#stInspect")).to_contain_text("Another device also changed this draft")
+        expect(page.locator("#stInspect .stBatch")).to_contain_text("Genre")
+        assert (
+            stage.row(key)["draft"]["fields"] | {"genre": "Techno", "year": "2024"}
+            == (stage.row(key)["draft"]["fields"])
+        )
+        expect(field(page, "Year")).to_have_value("2022")
+        page.get_by_role("button", name="Keep my edits").click()
+        expect(page.locator("#stAlert")).to_contain_text("Draft saved")
+        assert saved()["fields"] | {"genre": "House", "year": "2022"} == saved()["fields"]
+        edit_elsewhere("Disco")
+        field(page, "Year").fill("2021")
+        # Reject artwork chosen before the final save uncovers a conflict.
+        page.locator("#stInspect input[type=file]").set_input_files(
+            {"name": "cover.png", "mimeType": "image/png", "buffer": picture()}
+        )
+        page.get_by_role("button", name="Use the other version").click()
+        assert not stage.row(key).get("replacement")
+        expect(field(page, "Genre")).to_have_value("Disco")
+        expect(field(page, "Year")).to_have_value("2022")
+        assert saved()["fields"]["genre"] == "Disco"
+        # A draft the hub cannot accept yet never traps the reviewer or loses the edit.
+        field(page, "MP3 filename").fill("")
+        expect(page.locator("#stRows")).to_contain_text("Enter a valid working filename")
+        page.locator("#stClose").click()
+        expect(page.locator("#intake")).to_be_hidden()
+        expect(page.locator("#notice")).to_contain_text("1 staging draft not saved")
+        assert page.evaluate(GUARDED)
+        page.locator("#intakeOpen").click()
+        expect(field(page, "MP3 filename")).to_have_value("")
+        page.get_by_role("button", name="Use artist and title").click()
+        expect(field(page, "MP3 filename")).to_have_value("Artist - Song.mp3")
+        assert saved()["name"] == "Artist - Song.mp3"
+        # A dropped connection keeps the edit and says so.
+        page.route("**/stage/draft", lambda r: r.abort())
+        field(page, "Label").fill("Local")
+        expect(page.locator("#stRows")).to_contain_text("Not saved")
+        page.unroute("**/stage/draft")
+        page.locator("#stSave").click()
+        expect(page.locator("#stAlert")).to_contain_text("Draft saved")
+        assert saved()["fields"]["label"] == "Local"
+        # Setting aside is reversible in place.
+        page.locator("#stInspect").get_by_role("button", name="Set aside").click()
+        expect(page.locator("#stAlert")).to_contain_text("Nothing was deleted")
+        expect(page.locator("#stHidden")).to_have_text("Set aside · 1")
+        page.locator("#stAlert").get_by_role("button", name="Undo").click()
+        expect(page.locator("#stInspect")).to_contain_text("Metadata")
+        expect(field(page, "Label")).to_have_value("Local")
+        assert stage.hub.state()["revision"] == 1
+        assert not errors
+
+
+@media
+@browser
+def test_browser_batch_review_and_filing(tmp_path):
+    from playwright.sync_api import expect
+
+    one, two = tmp_path / "Artist - One.wav", tmp_path / "Artist - Two.wav"
+    tone(one, 330)
+    tone(two, 550)
+    broken = tmp_path / "broken.zip"
+    broken.write_bytes(b"not an archive")
+    with session(tmp_path) as (page, stage, errors):
+        hub = stage.hub
+        preview = page.locator("#stPreview")
+
+        def drafts():
+            return {r["name"]: r["draft"]["fields"] for r in stage.status()["items"]}
+
+        page.goto(ORIGIN + "/#staging")
+        expect(page.locator("#stRows")).to_contain_text("No matching arrivals")
+        # One bad file is named and the rest of the batch still arrives.
+        page.locator("#stFiles").set_input_files([str(broken), str(one), str(two)])
+        expect(page.locator("#stAlert")).to_contain_text("2 staged · 1 failed · broken.zip")
+        expect(page.locator("#stRows .stSuccess")).to_have_count(2)
+        expect(page.locator("#stInbox")).to_have_text("Inbox · 2")
+        expect(page.locator("#stInspect h2")).to_have_text("Artist - One.wav")
+        # One arrival needs no checkbox, and still gets a preview first.
+        expect(page.locator("#stReview")).to_have_text("Review this track")
+        page.locator("#stReview").click()
+        expect(preview.locator("h2")).to_contain_text("1 track ·")
+        page.locator("#stReturn").click()
+        # A draft that would fail review is named before anything is sent.
+        field(page, "Artist").fill("")
+        expect(page.locator("#stInspect")).to_contain_text("Before review · Add artist and title")
+        page.locator("#stAll").click()
+        expect(page.locator("#stSelection")).to_have_text("2 selected")
+        page.locator("#stReview").click()
+        expect(page.locator("#stAlert")).to_contain_text(
+            "1 of 2 selected need attention. One · Add artist and title."
+        )
+        expect(preview).to_be_hidden()
+        page.locator("#stAlert").get_by_role("button", name="Review the 1 ready").click()
+        expect(preview.locator("h2")).to_contain_text("1 track ·")
+        expect(preview).to_contain_text("Artist - Two.mp3")
+        page.locator("#stReturn").click()
+        # Step between drafts from the keyboard without leaving the field.
+        field(page, "Artist").fill("Artist")
+        field(page, "Album").fill("Night Tools")
+        field(page, "Libsync tags").fill("Warm")
+        field(page, "Year").fill("2026")
+        page.keyboard.press("Alt+ArrowUp")
+        expect(page.locator("#stInspect h2")).to_have_text("Artist - Two.wav")
+        expect(field(page, "Year")).to_be_focused()
+        field(page, "Year").fill("2019")
+        page.keyboard.press("Alt+ArrowDown")
+        expect(page.locator("#stInspect h2")).to_have_text("Artist - One.wav")
+        # Shared release details copy to the selection without replacing a manual value.
+        page.locator("#stAll").click()
+        page.locator("#stInspect summary").click()
+        for label in ("Album", "Year", "Libsync tags"):
+            page.locator("#stInspect .stBatch label", has_text=label + " · ").locator(
+                "input"
+            ).check()
+        page.get_by_role("button", name="Apply to 1 draft").click()
+        expect(page.locator("#stAlert")).to_contain_text("Updated 1 draft · kept 1 existing value")
+        assert (
+            drafts()["Artist - Two.wav"]
+            | {
+                "album": "Night Tools",
+                "labels": "Warm",
+                "year": "2019",
+            }
+            == (drafts()["Artist - Two.wav"])
+        )
+        assert drafts()["Artist - One.wav"]["year"] == "2026"
+        # The selection survives a look at another tab.
+        page.locator("#stHidden").click()
+        page.locator("#stInbox").click()
+        expect(page.locator("#stSelection")).to_have_text("2 selected")
+        # Drop one track from the preview, then approve the whole batch.
+        page.keyboard.press("Control+Enter")
+        expect(preview.locator("h2")).to_contain_text("2 tracks ·")
+        expect(preview).to_contain_text("Removal requested for 2 lossless sources")
+        preview.locator("article", has_text="Artist - Two.mp3").get_by_role(
+            "button", name="Remove from batch"
+        ).click()
+        expect(preview.locator("h2")).to_contain_text("1 track ·")
+        page.locator("#stReturn").click()
+        page.locator("#stAll").click()
+        page.locator("#stReview").click()
+        expect(preview.locator("h2")).to_contain_text("2 tracks ·")
+        assert hub.state()["revision"] == 1
+        page.locator("#stCommit").click()
+        expect(page.locator("#stInspect")).to_contain_text("Approved on server")
+        expect(page.locator("#stAdmitted")).to_have_text("Rekordbox prep · 2")
+        # File the batch together. Nothing changes until the filing is approved.
+        page.locator("#stAll").click()
+        batch = page.locator("#stInspect .stBatch")
+        expect(batch).to_contain_text("2 selected tracks")
+        expect(batch).to_contain_text("no current verified Rekordbox export")
+        batch.get_by_role("button", name="Remove import / new batch from 2").click()
+        page.locator(
+            '#stInspect select[aria-label="Add a playlist to selected tracks"]'
+        ).select_option(label="Crates / Morning")
+        expect(page.locator("#stRows .stWarn")).to_have_count(2)
+        # Filing edits outlive a refresh, a newer revision and a reload.
+        page.locator("#stRefresh").click()
+        expect(page.locator("#stRows .stWarn")).to_have_count(2)
+        state = hub.state()
+        uid = next(k for k, t in state["tracks"].items() if t["name"] == "file0.mp3")
+        state["tracks"][uid]["tags"]["genre"] = "Changed elsewhere"
+        hub.commit({**state, "device": "another device"})
+        page.locator("#stReview").click()
+        expect(preview.locator("h2")).to_have_text("2 tracks · revision 3")
+        expect(preview).to_contain_text("After · Crates / Morning")
+        page.locator("#stReturn").click()
+        assert page.evaluate(GUARDED)
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.reload()
+        expect(page.locator("#stRows")).to_contain_text("No matching arrivals")
+        page.locator("#stAdmitted").click()
+        expect(page.locator("#stRows .stWarn")).to_have_count(2)
+        expect(page.locator("#stSelection")).to_have_text("2 selected")
+        assert hub.state()["revision"] == 3
+        page.locator("#stReview").click()
+        page.locator("#stCommit").click()
+        expect(page.locator("#stAlert")).to_contain_text("Saved revision 4 · 2 tracks filed.")
+        filed = [t["tags"] for t in hub.state()["tracks"].values() if t["tags"].get("receipt")]
+        assert [t["prep"] for t in filed] == ["filed", "filed"]
+        assert all(json.loads(t["filing"]) == [["Crates", "Morning"]] for t in filed)
+        expect(page.locator("#stRows .stWarn")).to_have_count(0)
+        assert page.evaluate("sessionStorage.getItem('libsync.staging.filing')") is None
+        assert not page.evaluate(GUARDED)
+        # A receipt link opens its arrival whether or not Staging is already open.
+        first, second = (r["id"] for r in stage.status()["items"])
+        page.evaluate("id => { location.hash = '#staging/' + id }", second)
+        expect(page.locator("#stRows .current")).to_have_attribute("data-id", second)
+        page.locator("#stClose").click()
+        page.evaluate("id => { location.hash = '#staging/' + id }", first)
+        expect(page.locator("#stRows .current")).to_have_attribute("data-id", first)
+        expect(page.locator("#stAdmitted")).to_have_attribute("aria-pressed", "true")
+        page.evaluate("location.hash = '#staging/' + '0'.repeat(64)")
+        expect(page.locator("#stAlert")).to_contain_text("That arrival is unavailable")
+        assert not errors
+
+
+@media
+@browser
+def test_stale_approval_never_switches_to_the_next_arrival(tmp_path):
+    from playwright.sync_api import expect
+
+    with session(tmp_path) as (page, stage, errors):
+        # Keep a second draft in the inbox when another device approves the first.
+        for name, frequency in (("One", 440), ("Two", 660)):
+            path = tmp_path / f"Artist - {name}.wav"
+            tone(path, frequency)
+            upload(stage, path)
+        page.goto(ORIGIN + "/#staging")
+        expect(page.locator("#stRows input")).to_have_count(2)
+        first, second = stage.status()["items"]
+        page.locator("#stReview").click()
+        expect(page.locator("#stPreview")).to_contain_text(first["name"])
+        other = stage.preview([dict(id=first["id"], version=first["version"])])
+        stage.commit(other["token"])
+        page.locator("#stCommit").click()
+        expect(page.locator("#stAlert")).to_contain_text("Check your selection")
+        expect(page.locator("#stPreview")).to_be_hidden()
+        expect(page.locator("#stInspect")).to_contain_text(second["name"])
+        assert stage.row(second["id"])["state"] == "review"
+        assert stage.hub.state()["revision"] == 2
+        assert not errors
