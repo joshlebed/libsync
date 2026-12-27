@@ -134,10 +134,14 @@ def pages(get, path):
             raise SpotifyError("Incomplete playlist. Retry sync.")
         yield from items
         offset += len(items)
+        # The account index can end below its advertised total. We check every
+        # selected ID independently. Track pages must still cover every position.
+        if path == "/me/playlists" and page["next"] is None:
+            return
         if offset == total and not page["next"]:
             return
         if offset >= total or not page["next"]:
-            raise SpotifyError("Playlist changed while reading. Retry sync.")
+            raise SpotifyError("Incomplete playlist. Retry sync.")
 
 
 def compact(entry):

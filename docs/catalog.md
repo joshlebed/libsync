@@ -61,7 +61,10 @@ Enter to open a track on Spotify. This view neither imports audio nor
 edits mappings, files, playlists or Rekordbox. Laptop sync never pulls
 from Spotify. Offline playback still uses the local helper.
 
-Check coverage before relying on the list. Interrupted reads keep the
+Check coverage before relying on the list. Spotify can return fewer
+playlists than the account total. Coverage counts the selected IDs the
+hub could verify. Each playlist still needs every track position and
+an unchanged version before it replaces the cached copy. Interrupted reads keep the
 last complete snapshot until expiry. Missing access, local files, other
 media and unavailable entries are reported separately. On rate or quota
 errors, wait until the displayed time and resume manually. If the login

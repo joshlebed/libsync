@@ -148,6 +148,54 @@ def test_links_and_partial_pages():
         list(api.pages(lambda _: dict(total=2, offset=0, items=[1], next=None), "/x"))
 
 
+@pytest.mark.parametrize("selected", [[A], [A, B]])
+def test_short_account_index_only_blocks_missing_selections(tmp_path, fake, monkeypatch, selected):
+    sp = Spotify(library(tmp_path), HOST, "app")
+    login(sp)
+    original = api.Reader.get
+    offsets = []
+
+    def get(reader, path):
+        if path.startswith("/me/playlists?"):
+            offset = int(parse_qs(urlsplit(path).query)["offset"][0])
+            offsets.append(offset)
+            # A final page can be short even though Spotify reports a larger total.
+            ids = [C] * 50 if offset == 0 else [A]
+            return dict(
+                total=52,
+                offset=offset,
+                items=[dict(id=p, owner=dict(id="viewer"), snapshot_id="v1") for p in ids],
+                next="https://else.invalid/" if offset == 0 else None,
+            )
+        return original(reader, path)
+
+    monkeypatch.setattr(api.Reader, "get", get)
+    sp.start(selected)
+    result = finish(sp)
+    assert offsets == [0, 50]
+    assert result["job"]["checked"] == 1 and result["job"]["blocked"] == len(selected) - 1
+    assert not result["job"]["message"]
+    assert result["lists"][0]["fetched"] and not result["lists"][0]["error"]
+    assert not result["lists"][1]["fetched"]
+    assert bool(result["lists"][1]["error"]) == (B in selected)
+    assert not any(B in url for url in fake)
+
+
+def test_short_item_page_never_replaces_complete_snapshot(tmp_path, fake, monkeypatch):
+    sp = Spotify(library(tmp_path), HOST, "app")
+    login(sp)
+    sp.start([A])
+    previous = finish(sp)
+    assert previous["rows"]
+    monkeypatch.setattr(api.Reader, "playlists", lambda *_: {A: "v2"})
+    page = dict(total=2, offset=0, items=[entry(FIRST, "Test")], next=None)
+    monkeypatch.setattr(api.Reader, "get", lambda *_: page)
+    sp.start([A])
+    result = finish(sp)
+    assert result["job"]["checked"] == 0 and result["lists"][0]["error"]
+    assert result["rows"] == previous["rows"]
+
+
 def test_cache_refresh_and_matching(tmp_path, fake, monkeypatch):
     hub = library(tmp_path)
     sp = Spotify(hub, HOST, "app")
