@@ -103,8 +103,6 @@ def test_killed_approval(stage, point):
 
     picks = [arrival(stage)]
     code = """
-import json
-import subprocess
 import os,json,sys
 from pathlib import Path
 from libsync.staging import Staging

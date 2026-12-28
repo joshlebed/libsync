@@ -38,7 +38,7 @@ class Spotify:
             self.expire(db)
 
     def sql(self, db, query, *args):
-        return db.execute(query.replace("?", "%s") if self.hub.dsn else query, (self.hub.id, *args))
+        return self.hub.sql(db, query, self.hub.id, *args)
 
     @contextmanager
     def edit(self, run=None):

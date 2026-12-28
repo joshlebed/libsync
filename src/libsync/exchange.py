@@ -31,7 +31,7 @@ def normalized(value):
     return unicodedata.normalize("NFC", value).casefold()
 
 
-def playlist_key(parts):
+def playlist_key(parts: object) -> tuple[str, ...]:
     if (
         not isinstance(parts, list)
         or not 1 <= len(parts) <= 32

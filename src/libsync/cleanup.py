@@ -8,11 +8,11 @@ from collections import Counter
 from pathlib import Path
 from uuid import uuid4
 
+from libsync.drafts import CLEANUP, filename
 from libsync.exchange import digest
 from libsync.hub import DIGEST, Hub, Problem, _sync_dir
 from libsync.prep import Prep
 from libsync.records import Admission
-from libsync.staging import CLEANUP, _name
 
 
 class Cleanup:
@@ -21,7 +21,7 @@ class Cleanup:
         self.prep = Prep(hub)
 
     def sql(self, db, sql, *args):
-        return db.execute(sql.replace("?", "%s") if self.hub.dsn else sql, (self.hub.id, *args))
+        return self.hub.sql(db, sql, self.hub.id, *args)
 
     def status(self):
         with self.hub._db() as db:
@@ -57,7 +57,7 @@ class Cleanup:
         if not record:
             raise ValueError("No intake receipt")
         row = json.loads(record[0])
-        name = _name(row["name"])
+        name = filename(row["name"])
         if (
             not Admission(uid, key, t["sha256"]).matches(row)
             or sum(x["tags"].get("receipt") == key for x in state["tracks"].values()) != 1
@@ -174,7 +174,7 @@ class Cleanup:
     def _paths(self, req, inbox):
         paths = {}
         if req["server"]:
-            paths["inbox"] = inbox / _name(req["name"])
+            paths["inbox"] = inbox / filename(req["name"])
         paths["intake"] = self.hub.root / "intake" / req["source"] / "original"
         return paths
 

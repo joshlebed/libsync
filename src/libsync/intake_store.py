@@ -2,7 +2,8 @@
 
 import json
 
-from libsync.hub import DIGEST
+from libsync.drafts import encode
+from libsync.hub import DIGEST, Problem
 from libsync.schema import field
 
 
@@ -76,3 +77,23 @@ class IntakeStore:
             for key, raw in self.hub.sql(db, query, self.hub.id, *batches)
             if key not in rows
         }
+
+    def save(self, db, updated, *, new):
+        if new:
+            sql = "INSERT INTO libsync_intake (payload,hub,id) VALUES(?,?,?) ON CONFLICT DO NOTHING"
+        else:
+            sql = "UPDATE libsync_intake SET payload=? WHERE hub=? AND id=?"
+        if self.hub.sql(db, sql, encode(updated), self.hub.id, updated["id"]).rowcount != 1:
+            raise Problem(409, "Intake changed. Refresh staging.")
+
+    def remember(self, transfer, uri, now, cutoff):
+        insert = """INSERT INTO libsync_transfer_hints VALUES(?,?,?,?)
+                    ON CONFLICT(hub,transfer) DO NOTHING"""
+        prune = "DELETE FROM libsync_transfer_hints WHERE hub=? AND created<?"
+        with self.hub._db() as db:
+            self.hub.sql(db, prune, self.hub.id, cutoff)
+            return self.hub.sql(db, insert, self.hub.id, transfer, uri, now).rowcount == 1
+
+    def hints(self, db, cutoff):
+        query = "SELECT transfer,spotify FROM libsync_transfer_hints WHERE hub=? AND created>=?"
+        return dict(self.hub.sql(db, query, self.hub.id, cutoff))

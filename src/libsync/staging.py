@@ -10,13 +10,13 @@ import stat
 import tempfile
 import threading
 import time
-import unicodedata
 import zipfile
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from uuid import UUID, uuid4
 
 from libsync import intake_audio as audio
+from libsync.drafts import CLEANUP, MAX_BATCH, approved_fields, encode, filename, validate_draft
 from libsync.durable import publish, replacement_path
 from libsync.exchange import INBOX, digest, library_index, normalized, playlist_key
 from libsync.hub import CHUNK, DIGEST, Problem, _sync_dir
@@ -26,30 +26,11 @@ from libsync.records import Admission, check_transition
 
 LOG = logging.getLogger(__name__)
 HINT_TTL = 30 * 86400
-MAX_BATCH = 100
 MAX_ZIP = 2 * 1024**3
-CLEANUP = {".wav", ".wave", ".flac"}
 
 
 def _time():
     return datetime.now(UTC).isoformat()
-
-
-def _name(value):
-    if (
-        not isinstance(value, str)
-        or value.startswith(".")
-        or not value.strip()
-        or value in (".", "..")
-        or len(value.encode()) > 255
-        or any(ord(c) < 32 or c in "/\\" for c in value)
-    ):
-        raise ValueError("Unsafe filename")
-    return unicodedata.normalize("NFC", value)
-
-
-def _json(data):
-    return json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
 def _copy(stream, out, size):
@@ -85,7 +66,7 @@ def _archive(src):
             raise ValueError("Encrypted or linked ZIP members")
         if e.is_dir() or any(x.startswith(".") or x == "__MACOSX" for x in p.parts):
             continue
-        _name(p.name)
+        filename(p.name)
         if p.suffix.lower() in audio.FORMATS:
             if not 0 < e.file_size <= audio.MAX_AUDIO:
                 raise ValueError("Invalid track size")
@@ -96,68 +77,6 @@ def _archive(src):
     if not 0 < len(songs) <= MAX_BATCH:
         raise ValueError("Select a ZIP with 1–100 tracks")
     return songs, images
-
-
-def _validate_draft(d):
-    if (
-        not isinstance(d, dict)
-        or not {"name", "fields"} <= d.keys()
-        or not isinstance(d.get("spotify", ""), str)
-        or set(d)
-        - {
-            "fields",
-            "name",
-            "playlists",
-            "spotify",
-            "art",
-            "deleteSource",
-            "allowDuplicate",
-        }
-    ):
-        raise ValueError("Unknown draft fields")
-    fields = d.get("fields", {})
-    if not isinstance(fields, dict) or fields.keys() - set(audio.FRAMES) - {
-        "labels",
-        "rating",
-        "comments",
-    }:
-        raise ValueError("Invalid fields")
-    if any(
-        not isinstance(v, str) or len(v) > 512 or re.search(r"[\x00-\x1f]", v)
-        for v in fields.values()
-    ):
-        raise ValueError("Invalid field value")
-    if not re.fullmatch(
-        r"(?:spotify:track:[a-zA-Z0-9]{22}|libsync:NOT_ON_SPOTIFY)?", d.get("spotify", "")
-    ):
-        raise ValueError("Choose a Spotify track or skip")
-    if d.get("art", "keep") not in ("keep", "replace", "remove", "normalize"):
-        raise ValueError("Invalid artwork choice")
-    lists = d.get("playlists", [])
-    if (
-        not isinstance(lists, list)
-        or len(lists) > 300
-        or len(set(map(playlist_key, lists))) != len(lists)
-    ):
-        raise ValueError("Choose each playlist once")
-    for field in ("deleteSource", "allowDuplicate"):
-        if field in d and not isinstance(d[field], bool):
-            raise ValueError
-    if "name" in d:
-        _name(d["name"])
-
-
-def _fields(d):
-    fields = {k: v.strip() for k, v in d["fields"].items()}
-    if not all(fields.get(k) for k in ("artist", "title")):
-        raise ValueError("Artist and title are required")
-    if fields.get("year") and not re.fullmatch(r"[12][0-9]{3}", fields["year"]):
-        raise ValueError("Use a four-digit year")
-    if fields.get("rating") and fields["rating"] not in list("012345"):
-        raise ValueError("Use a rating from 0–5")
-    if fields.get("isrc") and not re.fullmatch(r"[A-Za-z]{2}[A-Za-z0-9]{3}\d{7}", fields["isrc"]):
-        raise ValueError("Check the ISRC")
-    return fields
 
 
 class Staging:
@@ -187,28 +106,15 @@ class Staging:
         except ValueError:
             return False
         now = int(time.time())
-        insert = """INSERT INTO libsync_transfer_hints VALUES(?,?,?,?)
-                    ON CONFLICT(hub,transfer) DO NOTHING"""
-        prune = "DELETE FROM libsync_transfer_hints WHERE hub=? AND created<?"
         try:
-            with self.hub._db() as db:
-                db.execute(
-                    prune.replace("?", "%s") if self.hub.dsn else prune,
-                    (self.hub.id, now - HINT_TTL),
-                )
-                row = db.execute(
-                    insert.replace("?", "%s") if self.hub.dsn else insert,
-                    (self.hub.id, transfer, uri, now),
-                )
-                return row.rowcount == 1
+            return self.store.remember(transfer, uri, now, now - HINT_TTL)
         except Exception:
             # Never report a failed transfer after the worker accepted it.
             LOG.exception("Could not save the Spotify suggestion")
             return False
 
     def _hints(self, db):
-        query = "SELECT transfer,spotify FROM libsync_transfer_hints WHERE hub=? AND created>=?"
-        return dict(self.hub.sql(db, query, self.hub.id, int(time.time()) - HINT_TTL))
+        return self.store.hints(db, int(time.time()) - HINT_TTL)
 
     def _rows(self, ids=None, *, db=None, lock=False):
         if db is None:
@@ -229,17 +135,7 @@ class Staging:
             raise Problem(409, "This source has already been published. Review its receipt.")
         check_transition(old, row, publishing=publishing)
         updated = {**row, "version": version + 1}
-        if old is None:
-            sql = "INSERT INTO libsync_intake (payload,hub,id) VALUES(?,?,?) ON CONFLICT DO NOTHING"
-        else:
-            sql = "UPDATE libsync_intake SET payload=? WHERE hub=? AND id=?"
-        if (
-            db.execute(
-                sql.replace("?", "%s") if self.hub.dsn else sql, (_json(updated), self.hub.id, key)
-            ).rowcount
-            != 1
-        ):
-            raise Problem(409, "Intake changed. Refresh staging.")
+        self.store.save(db, updated, new=old is None)
         row.update(updated)
 
     def _admissions(self, db):
@@ -273,7 +169,7 @@ class Staging:
         source_stat=None,
     ):
         self.hub.require_writable()
-        name = _name(name)
+        name = filename(name)
         ext = Path(name).suffix.lower()
         if ext not in audio.FORMATS or not 0 < size <= audio.MAX_AUDIO:
             raise ValueError("Expected audio up to 1 GB")
@@ -326,7 +222,7 @@ class Staging:
         return {"id": key, "duplicate": False, "name": name}
 
     def upload(self, name, stream, size, batch, *, picture=None):
-        name = _name(name)
+        name = filename(name)
         if not isinstance(batch, str) or not re.fullmatch(r"[\w-]{1,64}", batch):
             raise ValueError("Invalid batch")
         if not name.lower().endswith(".zip"):
@@ -386,7 +282,7 @@ class Staging:
             ):
                 continue
             try:
-                path = folder / _name(file["name"])
+                path = folder / filename(file["name"])
             except ValueError:
                 continue
             if not 0 < file["size"] <= audio.MAX_AUDIO:
@@ -490,6 +386,41 @@ class Staging:
             self.wakeup.wait(2)
             self.wakeup.clear()
 
+    @staticmethod
+    def current_draft(rows, pick):
+        row = rows.get(pick["id"])
+        if (
+            not row
+            or row["state"] != "review"
+            or type(pick["version"]) is not int
+            or row["version"] != pick["version"]
+        ):
+            raise Problem(409, "An arrival changed. Refresh Staging and review again.")
+        return row
+
+    def drafts(self, ids):
+        return self._rows(ids)
+
+    def save_batch(self, rows, revision):
+        hub = self.hub
+        with hub.write() as db:
+            if hub._state(db)["revision"] != revision:
+                raise Problem(409, "Catalog changed. Recheck your selections.")
+            current = self._rows(sorted(r["id"] for r in rows), db=db, lock=True)
+            links = self.store.links(db)
+            for row in rows:
+                prior = self.current_draft(current, row)
+                uri = row["draft"].get("spotify", "")
+                if (
+                    uri.startswith("spotify:track:")
+                    and uri != prior["draft"].get("spotify")
+                    and uri in links
+                ):
+                    raise Problem(
+                        409, "Another draft is now linked to this track. Review it first."
+                    )
+                self._save(row, db=db)
+
     def save_draft(self, key, version, draft):
         with self.lock:
             if type(version) is not int:
@@ -497,7 +428,7 @@ class Staging:
             row = self.row(key, version)
             if row["state"] != "review":
                 raise ValueError("Only drafts can be edited")
-            _validate_draft(draft)
+            validate_draft(draft)
             # A deliberate blank is also a choice. Preserve it through later auto-fill passes.
             old = row["draft"]
             manual = set(row.get("manual", []))
@@ -678,9 +609,9 @@ class Staging:
                 raise Problem(409, "This intake has already been published")
             d = row["draft"]
             try:
-                _validate_draft(d)
-                fields = _fields(d)
-                name = _name(d["name"])
+                validate_draft(d)
+                fields = approved_fields(d)
+                name = filename(d["name"])
                 if Path(name).suffix.lower() != ".mp3":
                     raise ValueError("Use an MP3 output name")
             except ValueError as exc:
@@ -739,7 +670,13 @@ class Staging:
             if len(self.reviews) > 64:
                 self.reviews.pop(next(iter(self.reviews)))
             batch = str(uuid4())
-            self.reviews[token] = (time.monotonic() + 1800, state["revision"], picks, diff, batch)
+            self.reviews[token] = (
+                time.monotonic() + 1800,
+                state["revision"],
+                [dict(id=p["id"], version=p["version"]) for p in picks],
+                json.loads(encode(diff)),
+                batch,
+            )
             return dict(token=token, revision=state["revision"], changes=diff, batch=batch)
 
     def commit(self, token):
@@ -749,10 +686,10 @@ class Staging:
                 raise Problem(409, "Review the batch again")
             _, revision, picks, diff, batch = review
             state = self.hub.state()
-            if revision != state["revision"] or self._review(picks, state) != diff:
-                raise Problem(409, "Selection changed. Review the batch again.")
             keys = [p["id"] for p in picks]
             rows = self._rows(keys)
+            if revision != state["revision"] or self._review(picks, state, rows) != diff:
+                raise Problem(409, "Selection changed. Review the batch again.")
         added = {}
         for entry in diff:
             row = rows[entry["id"]]
@@ -791,8 +728,8 @@ class Staging:
                 batch=batch,
                 prep="pending",
                 spotify=entry["spotify"],
-                filing=_json(entry["playlists"]),
-                playlists=_json([" / ".join(p) for p in entry["playlists"]]),
+                filing=encode(entry["playlists"]),
+                playlists=encode([" / ".join(p) for p in entry["playlists"]]),
                 duration=str(round(meta["target"]["length"])),
                 bitrate="320",
                 sampleRate=str(meta["target"]["sampleRate"]),
@@ -825,15 +762,22 @@ class Staging:
             or len(set(ids)) != len(ids)
         ):
             raise ValueError("Invalid batch")
-        state = self.hub.state(revision + 1)
-        found = {
-            t["tags"]["receipt"]: uid
-            for uid, t in state["tracks"].items()
-            if t["tags"].get("batch") == batch and t["tags"].get("receipt")
-        }
-        if set(ids) != found.keys():
-            raise Problem(409, "No matching approval. Refresh and review.")
-        return dict(revision=revision + 1, ids=[found[k] for k in ids], batch=batch)
+        with self.hub.snapshot() as db:
+            state = self.hub._state(db, revision + 1)
+            receipts = self._rows(ids, db=db)
+            found = [
+                Admission(uid, t["tags"]["receipt"], t["sha256"])
+                for uid, t in state["tracks"].items()
+                if t["tags"].get("batch") == batch and t["tags"].get("receipt")
+            ]
+            if len(found) != len(ids) or any(
+                not entry.matches(receipts.get(entry.source, {})) for entry in found
+            ):
+                raise Problem(409, "No matching approval. Refresh and review.")
+            by_source = {entry.source: entry.uid for entry in found}
+            if by_source.keys() != set(ids):
+                raise Problem(409, "Ambiguous approval. Review the receipt report.")
+            return dict(revision=revision + 1, ids=[by_source[k] for k in ids], batch=batch)
 
     def _check_index(self, state):
         index = self.hub.root / "catalog.json"
@@ -885,8 +829,8 @@ class Staging:
                     )
                 )
                 tags.update(
-                    filing=_json(after),
-                    playlists=_json([" / ".join(p) for p in after]),
+                    filing=encode(after),
+                    playlists=encode([" / ".join(p) for p in after]),
                     labels=labels,
                 )
                 if tags.get("receipt"):

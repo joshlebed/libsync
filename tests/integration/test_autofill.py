@@ -12,7 +12,7 @@ from PIL import Image
 from test_hosted import HOST, OWNER, running
 from test_staging import AUTH, browser, field, media, session, tone, upload
 
-from libsync import autofill, catalog, cover_search
+from libsync import autofill, catalog, cover_search, suggestions
 from libsync.hub import Hub, Problem
 from libsync.spotify_cache import Spotify
 
@@ -66,7 +66,7 @@ def raw():
 
 
 def choices(row, sp=None):
-    return autofill.local_changes(row, sp or cache(), autofill.label_rules(library()), set())[
+    return suggestions.local_changes(row, sp or cache(), suggestions.label_rules(library()), set())[
         "changes"
     ]
 
@@ -80,7 +80,7 @@ def test_match_and_tags():
     changes = choices(row)
     assert [c["value"] for c in changes if c["kind"] == "tag"] == ["spoken"]
     assert [c["value"] for c in changes if c["kind"] == "playlist" and c["checked"]] == [PATHS[1]]
-    autofill.merge(
+    suggestions.merge(
         row,
         dict(changes=changes, canComment=True),
         [i for i, c in enumerate(changes) if c["checked"]],
@@ -111,7 +111,7 @@ def test_aliases_and_ambiguous_moods():
         },
         playlists=[dict(parts=p, ids=list(range(8))) for p in paths],
     )
-    rules = autofill.label_rules(data)
+    rules = suggestions.label_rules(data)
     assert rules == {
         tuple(paths[0]): [("high", True)],
         tuple(paths[1]): [("sunny", False), ("soft", False)],
@@ -345,10 +345,10 @@ def test_manual_edits_and_repeated_title():
     r["draft"]["fields"]["title"] = "Song"
     assert [c["kind"] for c in choices(r) if c["checked"]] == ["spotify"]
     r["draft"]["fields"]["comments"] = "Do not overwrite"
-    a = autofill.local_changes(r, cache(), autofill.label_rules(library()), set())
+    a = suggestions.local_changes(r, cache(), suggestions.label_rules(library()), set())
     assert not a["canComment"]
     with pytest.raises(ValueError, match="Link"):
-        autofill.merge(
+        suggestions.merge(
             r, a, [next(i for i, c in enumerate(a["changes"]) if c["kind"] == "tag")], False
         )
 
