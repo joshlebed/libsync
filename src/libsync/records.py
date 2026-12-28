@@ -15,6 +15,7 @@ SYSTEM_TAGS = frozenset(
         "admitted",
         "batch",
         "approvedSha",
+        "retaggedSha",
         "prep",
         "cleanup",
         "playlists",
@@ -48,6 +49,15 @@ class Admission:
     uid: str
     source: str
     approved: str
+
+    @classmethod
+    def current(cls, uid: str, track: Track) -> "Admission":
+        tags = track["tags"]
+        sha = track["sha256"]
+        # Only a hub-verified derivative can stand in for the original approved file.
+        if "retaggedSha" in tags:
+            sha = tags["approvedSha"] if tags["retaggedSha"] == sha else ""
+        return cls(uid, tags["receipt"], sha)
 
     def matches(self, row: Mapping[str, object]) -> bool:
         return (

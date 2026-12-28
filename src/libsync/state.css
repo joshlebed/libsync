@@ -364,3 +364,53 @@ tr.diff th {
     white-space: nowrap;
   }
 }
+#review {
+  width: min(94vw, 760px);
+  max-height: 88dvh;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  padding: 18px;
+  background: var(--panel);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+#review::backdrop {
+  background: #080911ba;
+}
+#reviewHeading {
+  flex: 1;
+}
+#reviewBody,
+#reviewBody > div,
+#reviewBody section {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+#reviewBody section {
+  border: 1px solid var(--line);
+  padding: 12px;
+  border-radius: 10px;
+}
+#reviewBody {
+  margin-top: 12px;
+}
+#reviewBody[inert] {
+  opacity: 0.6;
+}
+#reviewBody .bar {
+  display: flex;
+}
+#reviewBody [hidden] {
+  display: none;
+}
+#reviewBody td {
+  white-space: pre-wrap;
+}
+#reviewError {
+  color: var(--warn);
+}
+#detail > button {
+  margin-block: 10px;
+}

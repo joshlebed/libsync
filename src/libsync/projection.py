@@ -25,6 +25,9 @@ ATTRIBUTES = {
 }
 FIELDS = {
     *ATTRIBUTES.values(),
+    "albumArtist",
+    "disc",
+    "isrc",
     "artist",
     "title",
     "genre",

@@ -484,11 +484,11 @@ def test_migration_is_transactional_and_repeatable(stage, monkeypatch):
         assert restored.row(pick["id"]) == before
         assert restored.hub.state()["revision"] == 0
     with h.write() as db:
-        db.execute("INSERT INTO libsync_schema VALUES (3,'unknown')")
+        db.execute("INSERT INTO libsync_schema VALUES (4,'unknown')")
     with pytest.raises(ValueError, match="version"):
         reopen(stage)
     with h.write() as db:
-        db.execute("DELETE FROM libsync_schema WHERE version=3")
+        db.execute("DELETE FROM libsync_schema WHERE version=4")
         db.execute("UPDATE libsync_schema SET checksum='changed' WHERE version=2")
     with pytest.raises(ValueError, match="checksum"):
         reopen(stage)
@@ -626,7 +626,8 @@ def test_full_restore_preserves_raw_store_and_portable_v2_keeps_only_catalog(tmp
 
     from libsync.audit import audit
     from libsync.hub import IMPORT_DEVICE
-    from libsync.schema import BASE
+    from libsync.review_plans import dispatch
+    from libsync.schema import BASE, RECONCILIATION
     from libsync.spotify_cache import Spotify
 
     def raw(dsn):
@@ -634,7 +635,7 @@ def test_full_restore_preserves_raw_store_and_portable_v2_keeps_only_catalog(tmp
             db.execute("SET TRANSACTION READ ONLY")
             return {
                 name: sorted(db.execute(f"SELECT * FROM {name}").fetchall())
-                for name in (*BASE, "libsync_schema")
+                for name in (*BASE, *RECONCILIATION, "libsync_schema")
             }
 
     def files(root):
@@ -670,6 +671,11 @@ def test_full_restore_preserves_raw_store_and_portable_v2_keeps_only_catalog(tmp
         s.commit(s.preview([a])["token"])
         s.remember_source(str(uuid4()), "spotify:track:" + "A" * 22)
         s.prep.apply(dict(action="claim", generation=0, device="first", revision=2, hub=h.id))
+        observed = dispatch(h, dict(action="inspect", uid=uid))
+        selection = dict(uid=uid, stamp=observed["stamp"], field="year", mode="keep", value=None)
+        plan = dispatch(h, dict(action="preview", choices=[selection]))
+        dispatch(h, dict(action="approve", id=plan["id"], digest=plan["digest"]))
+        assert dispatch(h, dict(action="verify", id=plan["id"]))["status"] == "verified"
         with archive.open("wb") as f:
             h.backup(f)
         status = s.status()

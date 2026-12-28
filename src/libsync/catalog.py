@@ -13,7 +13,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
 
-from libsync import library_state, observation_store, stage_routes
+from libsync import library_state, observation_store, review_plans, stage_routes
 from libsync.autofill import AutoFill
 from libsync.cleanup import Cleanup
 from libsync.hub import Hub, Problem, _Handler, _unique
@@ -206,6 +206,21 @@ class Catalog(_Handler):
         self._bytes(body, "text/html; charset=utf-8", extra)
 
     def _browser_route(self):
+        if self.path == "/reconcile" and self.command == "POST":
+            if self.headers.get_all("X-libsync") != ["1"]:
+                raise Problem(403, "Use Library State")
+            size = self._length()
+            if not 0 < size <= 1024**2:
+                raise Problem(413, "Review up to 100 fields")
+            body = json.loads(self.rfile.read(size), object_pairs_hook=_unique)
+            try:
+                result = review_plans.dispatch(self.server.hub, body)
+            except (TypeError, KeyError, AttributeError) as exc:
+                raise Problem(400, "Invalid review request") from exc
+            except ValueError as exc:
+                raise Problem(409, str(exc) or "Review your choices") from exc
+            self._json(result)
+            return True
         if self.path == "/edit" and self.command == "POST":
             size = self._length()
             if size > 1024 * 1024 or self.headers.get("X-libsync") != "1":

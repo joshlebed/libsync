@@ -512,7 +512,7 @@ class Staging:
                             state="admitted",
                             batch=tags.get("batch", ""),
                         )
-                    if not Admission(uid, key, track["sha256"]).matches(rows[key]):
+                    if not Admission.current(uid, track).matches(rows[key]):
                         rows[key]["recovery"] = (
                             "Missing or stale approval evidence. Keep the original and review the recovery report."
                         )

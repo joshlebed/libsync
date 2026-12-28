@@ -59,7 +59,7 @@ class Cleanup:
         row = json.loads(record[0])
         name = filename(row["name"])
         if (
-            not Admission(uid, key, t["sha256"]).matches(row)
+            not Admission.current(uid, t).matches(row)
             or sum(x["tags"].get("receipt") == key for x in state["tracks"].values()) != 1
             or tags.get("cleanup") != "after-verification"
             or not row["draft"].get("deleteSource")
@@ -93,7 +93,7 @@ class Cleanup:
                 r = json.loads(stored[0]) if stored else {}
                 if (
                     counts[key] != 1
-                    or not Admission(uid, key, track["sha256"]).matches(r)
+                    or not Admission.current(uid, track).matches(r)
                     or not r.get("draft", {}).get("deleteSource")
                 ):
                     errors[uid] = "Approval evidence is missing or stale. Keep the source."

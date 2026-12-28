@@ -14,6 +14,10 @@ BASE = {
     "spotify_control": "hub TEXT PRIMARY KEY, payload TEXT NOT NULL",
     "spotify_snapshots": "hub TEXT, playlist TEXT, version TEXT, fetched BIGINT, items TEXT, PRIMARY KEY(hub,playlist)",
 }
+RECONCILIATION = {
+    "libsync_plans": "hub TEXT NOT NULL, id TEXT NOT NULL, status TEXT NOT NULL, created TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(hub,id)",
+    "libsync_baselines": "hub TEXT NOT NULL, uid TEXT NOT NULL, field TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(hub,uid,field)",
+}
 LEDGER = "version BIGINT PRIMARY KEY, checksum TEXT NOT NULL"
 
 
@@ -31,6 +35,7 @@ def migrations(pg):
         (
             f"CREATE INDEX libsync_arrivals ON libsync_intake (hub, {field(pg, 'state')}, {field(pg, 'at')}, id)",
         ),
+        tuple(f"CREATE TABLE IF NOT EXISTS {name} ({ddl})" for name, ddl in RECONCILIATION.items()),
     )
 
 
@@ -103,6 +108,9 @@ def migrate(db, pg):
                 else "INSERT INTO libsync_schema VALUES (?,?)",
                 (n, checksum),
             )
+        if n == 3:
+            for name, ddl in RECONCILIATION.items():
+                check_table(db, pg, name, ddl)
         if n == 1:
             for name, ddl in BASE.items():
                 check_table(db, pg, name, ddl)

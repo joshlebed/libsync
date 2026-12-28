@@ -88,7 +88,10 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/status":
                 return self.respond(200, client.status())
         elif self.command == "POST":
-            if self.path.startswith("/api/rekordbox") or self.path == "/api/observations":
+            if self.path.startswith("/api/rekordbox") or self.path in (
+                "/api/observations",
+                "/reconcile",
+            ):
                 if (
                     self.headers.get_all("Host") != [host]
                     or self.headers.get_all("Origin") != ["http://" + host]
@@ -121,6 +124,11 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(size))
             if not isinstance(body, dict):
                 raise ValueError("Expected a JSON object")
+            if self.path == "/reconcile":
+                if size > 1024**2:
+                    raise ValueError("Review up to 100 fields")
+                result = client.request("POST", "/reconcile", headers={"X-libsync": "1"}, json=body)
+                return self.respond(200, result.json())
             if self.path == "/api/rekordbox":
                 result = self.server.native.action(body)
                 if body.get("action") == "status" and self.server.web_origin:

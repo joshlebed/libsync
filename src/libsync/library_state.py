@@ -240,6 +240,15 @@ def dashboard(hub):
         state = hub._state(db)
         ledger = Prep(hub)._latest(db)
         reports = observation_store.load(hub)
+        rows = hub.sql(
+            db, "SELECT uid,field,payload FROM libsync_baselines WHERE hub=?", hub.id
+        ).fetchall()
+    from libsync.reconcile import summarize
+
+    return summarize(project(hub, state, ledger, reports), rows)
+
+
+def project(hub, state, ledger, reports, ids=None):
     index = hub.root / "catalog.json"
     catalog = display_catalog(state, json.loads(index.read_bytes()) if index.exists() else {})
     revision = state["revision"]
@@ -254,6 +263,7 @@ def dashboard(hub):
             uid, item, catalog["tracks"][uid]["tags"], memberships[uid], reports, ledger, revision
         )
         for uid, item in state["tracks"].items()
+        if ids is None or uid in ids
     ]
     names = {track["name"] for track in tracks}
     return dict(

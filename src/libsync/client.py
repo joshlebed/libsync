@@ -130,7 +130,7 @@ class Client:
                     raise RejectedCommit(
                         response.json().get("error") or "Server changed. Scan again."
                     )
-                if path in ("/prep", "/prep/cleanup"):
+                if path in ("/prep", "/prep/cleanup", "/reconcile"):
                     message = response.json().get("error")
                     if message:
                         raise ValueError(message)

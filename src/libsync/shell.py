@@ -44,6 +44,9 @@ def state_page(local=False):
         page = page.replace('<html lang="en">', '<html lang="en" data-local>')
     return (
         page.replace("/*styles*/", (root / "state.css").read_text())
-        .replace("/*logic*/", (root / "state.js").read_text())
+        .replace(
+            "/*logic*/",
+            (root / "state.js").read_text() + "\n" + (root / "reconciliation.js").read_text(),
+        )
         .encode()
     )

@@ -251,3 +251,31 @@ def test_browser_scan_and_hosted_state(tmp_path):
                 page.set_viewport_size(dict(width=width, height=840))
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             assert not errors
+
+
+@browser
+def test_saved_review_browser(tmp_path):
+    from playwright.sync_api import expect
+
+    with session(tmp_path) as (page, stage, errors):
+        page.goto("/library-state")
+        page.get_by_role("button", name="Reconcile fields").click()
+        page.get_by_label("Field", exact=True).select_option("labels")
+        page.get_by_label("Target", exact=True).select_option("catalog")
+        page.get_by_label("Intended value").fill("Warm-up")
+        page.get_by_role("button", name="Add to batch").click()
+        page.locator("#queue").click()
+        page.get_by_role("button", name="Save preview").click()
+        expect(page.locator("#reviewHeading")).to_contain_text("preview")
+        before = stage.hub.state()
+        page.reload()
+        page.locator("#plans").click()
+        page.locator("#reviewBody button").first.click()
+        page.get_by_role("button", name="Approve this plan").click()
+        expect(page.locator("#reviewHeading")).to_contain_text("waiting")
+        page.get_by_role("button", name="Confirm verified values").click()
+        expect(page.locator("#reviewHeading")).to_contain_text("verified")
+        assert stage.hub.state()["revision"] == before["revision"] + 1
+        page.set_viewport_size(dict(width=390, height=820))
+        assert page.locator("#review").evaluate("el=>el.scrollWidth<=el.clientWidth")
+        assert not errors

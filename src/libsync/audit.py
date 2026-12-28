@@ -76,7 +76,7 @@ def audit(db, root, *, deep=False):
                 issue("changed receipt", key)
             elif key not in rows:
                 issue("missing receipt", key)
-            elif not Admission(uid, key, tracks[uid]["sha256"]).matches(rows[key]):
+            elif not Admission.current(uid, tracks[uid]).matches(rows[key]):
                 issue("stale approval", key)
     for key, row in rows.items():
         folder = root / "intake" / key

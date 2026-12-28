@@ -8,6 +8,7 @@
  <div class="bar">
   <a id="home" href="/">libsync</a> <span>/</span><h1>Library State</h1>
   <span id="revision"></span>
+  <button id="plans">Saved plans</button><button id="queue" hidden></button>
   <button id="refresh">Refresh</button>
   <a id="desk" class="primary" href="http://127.0.0.1:8789/library-state" target="_blank" rel="noreferrer">Scan on this Mac ↗</a>
  </div>
@@ -36,5 +37,9 @@
   <article id="detail" aria-label="Track evidence"></article>
  </div>
 </main>
+<dialog id="review" aria-labelledby="reviewHeading">
+ <div class="bar"><h2 id="reviewHeading"></h2><button id="dismissReview">Done</button></div>
+ <p role="alert" id="reviewError"></p><div id="reviewBody"></div>
+</dialog>
 <script>/*logic*/</script>
 </html>

@@ -2,6 +2,8 @@
 const $ = (id) => document.getElementById(id);
 const local = document.documentElement.hasAttribute("data-local");
 const labels = {
+  conflict: "Competing edits",
+  recheck: "Changed since confirmation",
   files: "File mismatch",
   devices: "Macs differ",
   metadata: "Metadata",
@@ -348,6 +350,17 @@ function detail(t) {
         (t.managed ? "Managed MP3" : t.review || "Outside file sync"),
     ),
   );
+  if (t.decisions)
+    host.append(
+      el(
+        "p",
+        "Confirmed fields · " +
+          Object.entries(t.decisions)
+            .map(([key, kind]) => (fields[key] || key) + " · " + kind)
+            .join(" / "),
+      ),
+    );
+  reviewUI.attach(host, t);
   if (t.across.length)
     host.append(
       el("p", "Mac snapshots differ in " + t.across.join(", ") + ".", "warn"),
