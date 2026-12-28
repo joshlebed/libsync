@@ -13,6 +13,8 @@ on:
       - 'Makefile'
       - 'deploy/**'
       - 'scripts/check_full.py'
+      - 'scripts/helper_release.py'
+      - 'package*.json'
 
 permissions:
   contents: read
@@ -30,6 +32,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y ffmpeg postgresql-17
       - name: Install test dependencies
         run: |
+          npm ci --ignore-scripts
           uv sync --locked --python 3.13 --all-extras --group rehearsal
           uv pip check
           .venv/bin/playwright install --with-deps chromium webkit
