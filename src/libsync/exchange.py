@@ -240,7 +240,7 @@ def inspect_export(state, music, ids, export):
     rows = {}
     for uid, _track, path in _items(state, music, ids, checking=True):
         if path is None:
-            rows[uid] = {"state": "missing or changed MP3 · check Sync desk"}
+            rows[uid] = {"state": "missing or changed MP3 · check Sync"}
             continue
         matches = export["paths"].get(normalized(str(path)), [])
         if len(matches) != 1:

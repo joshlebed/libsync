@@ -37,7 +37,7 @@ sync API on 8787, or publish PostgreSQL. The browser has no sync credentials.
 
 ## Check Spotify playlists
 
-Open **Spotify** in the hosted sidebar or use the site address with
+Open **Spotify** in the sidebar or use the site address with
 `/#spotify`. A phone shows Spotify in the header. Both laptops share the
 hub results. The local launcher can be closed.
 
@@ -167,33 +167,50 @@ the branch's src/libsync package into src/ there. Install requests, mutagen
 and pillow in a Python 3.13 venv named venv. Write the SSH alias to host and
 the API secret to token with mode 0600. [Attach](attach.md) the workspace
 as workspace in that directory with local port 18787. Close the setup tunnel.
-Copy deploy/libsync.command into your Applications directory and open it.
-For the hosted UI, put its exact HTTPS origin (including port, no trailing
-slash) in web-origin beside token. Start the launcher, allow local network
-access for that origin if prompted, and refresh the page. Local audio means
-the helper has a saved catalog. Each track uses local media only when its
-digest matches. Streaming works independently of the helper. The launcher
-also refreshes the offline interface over the authenticated tunnel.
+Write the exact HTTPS origin (including port, no trailing slash) in
+`web-origin` beside `token`. Confirm passwordless SSH to the configured host.
 
-Use [Rekordbox prep](staging.md#assisted-import) on the local Sync desk
-for an assisted import or handoff. Restart the helper after upgrading its
-package. Closing the terminal ends the helper session. Relaunch after a network change.
+Install `deploy/libsync.command` as `~/Applications/libsync.command` with
+mode 0700. Configure a user LaunchAgent named `org.libsync.companion`
+with RunAtLoad and KeepAlive. Set ProgramArguments to the absolute path of
+that executable and a second argument `--serve`. Use a throttle interval
+of 15 seconds. Save the plist in `~/Library/LaunchAgents`. Launch the command
+once to load the agent. A symlink named `dj` on your PATH is convenient.
 
-- Port 8788 opens the shared catalog. Open the shortcut guide with ?.
+Open [libsync](http://127.0.0.1:8788/) with `dj`. The login helper starts
+one loopback listener, owns its SSH tunnel and reconnects after sleep.
+Closing the terminal or browser leaves the helper running. The helper
+serves a packaged interface even offline. The hosted page can still read
+a saved snapshot and matching media with browser permission. Only the
+installed app can submit local changes. Each origin keeps its own layout,
+saved filters, tag sets and unsaved browser drafts. Finish any open review
+in its original tab.
+
+- **Library** shows the shared catalog. Open the shortcut guide with ?.
   Select with X or Shift+arrows, edit with E, save with Command+Enter.
   The original slash-separated Rekordbox comment tags appear as labels.
   Bulk tag edits default to adding unique values. Choose Remove or
   Replace to change that behavior. Other edited fields replace the value
   for the whole selection. Saving creates a shared revision immediately.
   Approving or dismissing candidates leaves music files intact.
-- Port 8789 opens the local sync desk. Check changes, resolve conflicts and
-  approve before writing. A successful sync saves history and recovery
-  audio locally. Playback and covers prefer matching local recovery files.
-  If SSH is unavailable the launcher opens the last saved snapshot read-only.
-  Reopen it after reconnecting. Sync again to refresh the offline copy.
-- Keep the older native library and source exports. Browser edits currently
-  live in libsync. Playlists reflect the import. Rekordbox writeback and
-  Spotify refresh are separate operations outside this workflow.
+- **Sync** compares files on this Mac. **Check** beside Sync means the
+  checkpoint revision differs or is missing. A matching revision alone
+  cannot rule out local edits. Choose **Check for changes**, resolve any
+  conflicts, review the batch and approve it explicitly. Leaving the panel
+  preserves a preview in this tab. Sync updates the offline snapshot.
+  Open **History → Sync history** for this Mac's sessions.
+- **Rekordbox** opens [assisted import and handoff](staging.md#assisted-import).
+  Keep the original library and source exports. A catalog edit never
+  updates the native database directly.
+- **Library State** compares saved evidence. **State** on a track selects
+  that track. Return with **‹ Library** or Option+Left.
+- **Saved copy** is read-only. The player prefers a local file matching
+  the exact catalog digest and streams missing files when connected.
+  The app retries when the connection returns.
+- From HTTPS, choose **Sync** or **Rekordbox** for the link to the
+  installed app. On the Mac, Spotify, Soulseek and Staging use the same
+  private HTTPS gateway. Only Spotify authorization opens its own hosted
+  page. Complete sign-in there and refresh Spotify in the app.
 
 Only run the launcher on trusted single-user Macs. Anyone with local
 loopback access during the session can use the browser UI. Never publish
@@ -306,5 +323,5 @@ the laptop recovery copy. Tagging never calls Spotify.
   **J** reveals the current track. **Command+A** selects the filtered set.
   Repeated tracks share a single edit. Filtering keeps only marks still visible.
 
-Restart the launcher after a helper upgrade. UI-only changes appear on
-refresh. Running the launcher online caches that release for offline use.
+Refresh the hosted page for web updates. Upgrade and restart the Mac
+helper to update its installed interface, then reload the app.

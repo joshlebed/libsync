@@ -661,8 +661,8 @@ function stagingPanel(){
       }
       regroup=()=>slot.replaceChildren(batchFiling());
       regroup();note();
-      detail.append(slot,heading('Approved on server'),text('Start dj on this Mac. Use the Sync desk to sync, prepare an import and check your Rekordbox XML export.'),
-        line(tap('Open Rekordbox prep on this Mac',()=>window.open('http://127.0.0.1:8789/rekordbox','_blank','noopener,noreferrer'),'primary')),
+      detail.append(slot,heading('Approved on server'),text('Prepare an import and check your Rekordbox XML export on this Mac.'),
+        line(tap('Open Rekordbox prep on this Mac',()=>{if(!busy){close();workspace.open('rekordbox');}},'primary')),
         text('Confirm your cue points and beat grid in Rekordbox. Remove import / new batch below when filing. This changes catalog playlists only.'),
         picker.block,heading('Libsync tags'),input(filings.get(r.id)?.labels??hubLabels(r),'Comma-separated labels',value=>{file(r,null,value);list();note();}),
         edited,text('Filing edits stay in this browser tab until you approve them. Native removals require separate review.'));
@@ -1045,7 +1045,7 @@ function stagingPanel(){
     if(!filing){seen.Inbox=undefined;tab='Admitted';$('stSearch').value='';currentId=undefined;}
     await refresh();
     const waiting=data.items.filter(r=>inTab(r,'Inbox')).length;
-    message('Saved revision '+result.revision+' · '+(filing?plural(n,'track')+' filed.':'Open the Sync desk on your active Mac.'+(waiting?' '+waiting+' still in the inbox.':'')));
+    message('Saved revision '+result.revision+' · '+(filing?plural(n,'track')+' filed.':'Open Sync on your active Mac.'+(waiting?' '+waiting+' still in the inbox.':'')));
   });
   // A click on plain text leaves focus on the page behind this modal. Its keys still belong here.
   document.addEventListener('keydown',e=>{

@@ -162,8 +162,8 @@ const reviewUI = (() => {
           keep: "Confirm the displayed differences as intentional. Each source keeps its own value.",
           catalog:
             "Only the catalog changes. Sync and scan both Macs to confirm the revision.",
-          mp3: "Publish a new working copy. Retain the original. Review each replacement in the Sync desk, then scan again.",
-          all: "Review the replacement in Sync desk. Update Rekordbox on each XML source and scan a new collection export.",
+          mp3: "Publish a new working copy. Retain the original. Review each replacement in Sync, then scan again.",
+          all: "Review the replacement in Sync. Update Rekordbox on each XML source and scan a new collection export.",
           native:
             "Edit this field in Rekordbox on each listed XML source, export again and scan. The catalog and files stay unchanged.",
         }[mode.value];
@@ -326,6 +326,7 @@ const reviewUI = (() => {
           "Approve this plan",
           async () => {
             await send("approve", { id: p.id, digest: p.digest });
+            if(window.frameElement)parent.dispatchEvent(new Event("library-changed"));
             await load();
             await open();
           },
@@ -337,7 +338,7 @@ const reviewUI = (() => {
         body.append(
           el(
             "p",
-            "On each named Mac use Sync desk, then scan in Library State. For XML steps use a fresh collection export. Recheck when done.",
+            "On each named Mac use Sync, then scan in Library State. For XML steps use a fresh collection export. Recheck when done.",
           ),
         );
       actions.append(

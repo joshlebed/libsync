@@ -118,8 +118,7 @@ Approval is limited to 100 tracks per batch.
 
 ## Assisted import
 
-1. Start the updated [laptop helper](catalog.md#laptop) and open **Rekordbox
-   prep** in the [Sync desk](http://127.0.0.1:8789/rekordbox). Select
+1. Run `dj` and choose [Rekordbox](http://127.0.0.1:8788/#rekordbox). Select
    **Prepare on this Mac** if no Mac owns prep. Back up your native
    library with its analysis before changing it.
 2. Export a fresh collection XML in Rekordbox. Choose it on the local
@@ -129,7 +128,7 @@ Approval is limited to 100 tracks per batch.
    additions, missing entries, changed fields and playlist changes.
 3. Select approved tracks and **Preview import**. Review every local
    download and tag sync, including any other approved arrivals. If an
-   unrelated change needs a decision, resolve it in the normal Sync desk
+   unrelated change needs a decision, resolve it in **Sync**
    first. **Sync & prepare import** verifies the MP3s and saves a batch
    directory under the workspace's `rekordbox` directory. You can clear
    your selection or select just unverified tracks. **Sync only** means a
@@ -141,7 +140,7 @@ Approval is limited to 100 tracks per batch.
    memberships. Extra native memberships are flagged for manual review.
    **Show in Finder** reopens the last valid batch after a restart. The
    helper checks the manifest and package files. After an interruption,
-   finish pending sync in the Sync desk. Use **Finish building package** if
+   finish pending sync in **Sync**. Use **Finish building package** if
    the same selection is still current and already synced. This step never
    imports into Rekordbox. If the package or context changed, inspect a
    fresh export and preview again. A batch with additions requires another XML

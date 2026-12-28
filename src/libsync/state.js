@@ -202,7 +202,7 @@ function render() {
         "p",
         local
           ? "No Mac snapshots yet. Scan above to compare this device."
-          : "No Mac snapshots yet. Run dj on each Mac, then open Scan on this Mac. The catalog is available below.",
+          : "No Mac snapshots yet. Run dj on each Mac and scan from Library State. The catalog is available below.",
       ),
     );
   const last = $("filter").value;
@@ -439,7 +439,7 @@ function detail(t) {
       host.append(
         el(
           "p",
-          "Review both versions in the Sync desk. A tag edit can change file bytes.",
+          "Review both versions in Sync. A tag edit can change file bytes.",
           "warn",
         ),
       );
@@ -562,13 +562,13 @@ function fileChanged() {
 $("scanBox").hidden = !local;
 $("desk").hidden = local;
 if (local) {
-  $("home").textContent = "Sync desk";
+  $("home").textContent = "Library";
   request("/api/status")
     .then((status) => {
       $("scanTitle").textContent = "Scan " + status.device;
       if (status.pending)
         $("result").textContent =
-          "Interrupted sync. Resume it in the Sync desk before scanning.";
+          "Interrupted sync. Resume it in Sync before scanning.";
     })
     .catch(() => {
       $("scanTitle").textContent = "Scan this Mac";
@@ -583,3 +583,13 @@ $("clear").onclick = () => {
   fileChanged();
 };
 load();
+
+// Keep any queued field decisions and replace only the selected evidence.
+function selectEvidence(id) {
+  if ($("review").open) return;
+  $("query").value = "";
+  $("filter").value = "all";
+  selected = id;
+  list(true);
+  $("list").querySelector('[aria-current="true"]')?.scrollIntoView({block:"nearest"});
+}

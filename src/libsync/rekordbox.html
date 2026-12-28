@@ -58,7 +58,7 @@ summary { cursor:pointer; color:var(--accent) }
 @media(max-width:600px) { main,header>div { padding:12px } section { padding:12px } }
 </style>
 <header><div class="line"><h1>Rekordbox prep</h1><span id="device"></span>
-  <a id="staging" class="push" hidden target="_blank" rel="noopener noreferrer">Staging ↗</a><a href="/">Sync desk</a><button id="refresh">Refresh</button></div></header>
+  <a id="staging" class="push" hidden target="_blank" rel="noopener noreferrer">Staging ↗</a><a href="/sync">Sync</a><button id="refresh">Refresh</button></div></header>
 <main>
   <div id="alert" role="status"></div>
   <section><div class="line" style="margin:0"><div><h2 id="owner">Connecting to the hub…</h2><p id="revision"></p></div><div id="ownership"></div></div>
@@ -147,7 +147,7 @@ function selection(){
   if(!state.entries.length)return guide('Review and approve a batch in the private library to start preparing tracks here.', 'Open Staging ↗',state.staging);
   if(!mine&&!incoming)return guide('Choose Prepare on this Mac to begin. Only one Mac can publish at a time.');
   if(!state.baseline)return guide(state.package?'Finish importing the prepared batch, then inspect a new collection export.':'Export your collection as XML from Rekordbox, then inspect it here.','Choose XML','#chooser');
-  if(!state.synced&&!picked.size)return guide('Sync the local catalog before publishing matches.','Open Sync desk','/');
+  if(!state.synced&&!picked.size)return guide('Sync the local catalog before publishing matches.','Open Sync','/sync');
   if(observation?.valid.length&&state.synced&&(!incoming||!observation.outstanding.length)){
     if(incoming&&!$('native').checked)return guide('Back up this library and confirm your checks before accepting.','Review handoff','#transfer');
     return guide('Review the native matches before publishing.','Review matches','#report');
@@ -248,6 +248,9 @@ function trials(item,article){
   }
   if(done===2)panel.append(el('p','Change one cue on the spare USB, bring it back through Rekordbox, then inspect and publish the new XML here.'));
   article.append(panel);
+}
+function refreshIfChanged(revision,checkpoint){
+  if(state.revision!==revision||state.synced!==(checkpoint===revision))run(()=>refresh());
 }
 async function refresh(scan=null){
   const prev=state;
@@ -424,7 +427,9 @@ async function preview(){
   }
   box.append(line(action('Sync & prepare import',async()=>{
     note('Verifying copies and preparing your batch…');
-    const result=await api('prepare',{token:plan.token});await refresh();
+    const result=await api('prepare',{token:plan.token});
+    if(window.frameElement)parent.dispatchEvent(new Event('library-changed'));
+    await refresh();
     $('lastBatch').replaceChildren();
     box.replaceChildren(el('h2','Assisted import'),el('p',result.directory));
     if(!result.new.length&&!result.playlists.length)box.append(el('p','No additions needed.','good'));

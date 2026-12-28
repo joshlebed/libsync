@@ -272,6 +272,11 @@ function spotifyPanel() {
   action.onclick=()=>{
     if(!data.name||data.reauth){
       if(studio.pending())return warning('Save or discard your tag draft before connecting.');
+      if(desktop){
+        warning('Finish connecting in the private library, then refresh Spotify here.');
+        window.open(desktop+'/#spotify','_blank','noopener,noreferrer');
+        return;
+      }
       return perform(()=>call('connect',{}));
     }
     sync(data.job.message&&linked(data.job.pilot)?data.job.pilot:null);

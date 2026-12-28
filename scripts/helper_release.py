@@ -86,9 +86,13 @@ def smoke(package):
 import sys
 from pathlib import Path
 sys.path.insert(0,sys.argv[1])
-from libsync import viewer,desk,client, shell
+from libsync import viewer,desk,client,shell
 assert Path(viewer.__file__).resolve().parent==Path(sys.argv[1])/'libsync'
 assert shell.bundle()[0] and shell.bundle(soulseek=True)[0]
+# Also support rolling back to a package predating the login helper.
+if hasattr(shell, "desktop"):
+    from libsync import companion
+    assert shell.desktop("https://example.invalid:1234") and shell.state_page(True)
 """
     subprocess.run([sys.executable, "-I", "-B", "-c", code, str(package.parent)], check=True)
 

@@ -68,7 +68,7 @@ def project_xml(raw, folder, names):
 
 
 def capture(client, raw=None):
-    # Isolate spelling / upload caches from any existing Sync desk preview.
+    # Isolate spelling / upload caches from any existing Sync preview.
     reader = Client(client.root, client.token)
     details = {}
 

@@ -5,6 +5,15 @@ laptops in sync. The hub holds the catalog, separate review drafts and audio.
 The DJ approves changes, checks a fresh native export and chooses when to hand
 off preparation to another computer.
 
+## One library window
+
+On a [configured Mac](docs/catalog.md#laptop), run `dj` or open the launcher.
+Use the sidebar to move between tracks, Staging, Sync, Rekordbox and Library
+State. The player, filters and pending reviews stay in the window. Use
+Command+Shift+K for commands, or the menu on a narrow screen. Closing the
+terminal is safe. The login helper reconnects in the background and never
+starts a sync. The private HTTPS library remains available without a Mac.
+
 ## Self-hosted library
 
 The [private hub](docs/catalog.md) adds a PostgreSQL catalog, playback,

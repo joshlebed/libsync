@@ -50,7 +50,7 @@ function savedHistory() {
     try {
       const entries = await request(
         central && catalog.offline
-          ? helperOrigin + "/saved-history"
+          ? (hosted ? helperOrigin : "") + "/saved-history"
           : "/history",
       );
       if (!log.open || id !== generation) return;

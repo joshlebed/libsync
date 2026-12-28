@@ -1,6 +1,7 @@
 """One self-contained, data-free library UI release for the hub and offline Macs."""
 
 import hashlib
+import html
 from functools import lru_cache
 from pathlib import Path
 
@@ -12,6 +13,7 @@ def bundle(soulseek=False):
     if soulseek:
         page = page.replace('<html lang="en">', '<html lang="en" data-soulseek>')
     for name in (
+        "workspace",
         "tinykeys",
         "registry",
         "commands",
@@ -54,3 +56,9 @@ def state_page(local=False):
         )
         .encode()
     )
+
+
+@lru_cache(maxsize=1)
+def desktop(origin):
+    marker = f'data-desktop="{html.escape(origin, quote=True)}"'
+    return bundle(soulseek=True)[0].replace(b"<html ", f"<html {marker} ".encode(), 1)

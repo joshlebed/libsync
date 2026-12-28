@@ -79,7 +79,17 @@ function catalogCommands(studio) {
   const catalogKey = (e) => !typing(e) && !e.target.closest("#lists");
   function add(id, title, shortcut, run, available = ready, options = {}) {
     const { button, accepts = catalogKey, repeat = false } = options;
-    registry.add({ id, title, shortcut, run, available, accepts, repeat });
+    const enabled = () =>
+      (!workspace.active() || workspace.allows(id)) && available();
+    registry.add({
+      id,
+      title,
+      shortcut,
+      run,
+      available: enabled,
+      accepts,
+      repeat,
+    });
     if (button) $(button).onclick = () => registry.run(id);
   }
   const anyFocus = () => true;
@@ -92,7 +102,7 @@ function catalogCommands(studio) {
     "help",
     "Keyboard shortcuts",
     "[Shift]+?",
-    () => $("keys").showModal(),
+    () => workspace.help(),
     ready,
     { button: "help", accepts: outsideInput },
   );
@@ -153,8 +163,8 @@ function catalogCommands(studio) {
     "back",
     "Previous view",
     "Alt+ArrowLeft",
-    () => navigate(past, future),
-    () => !!past.length,
+    () => (workspace.active() ? workspace.home() : navigate(past, future)),
+    () => workspace.active() || !!past.length,
     { button: "back", accepts: outsideInput },
   );
   add(
@@ -189,8 +199,8 @@ function catalogCommands(studio) {
     "transport",
     "Play or pause",
     "Space",
-    () => listen(playerId || visible[current]),
-    () => !!playerId || hasTrack(),
+    () => workspace.play(),
+    () => !!audition || !!playerId || hasTrack(),
     {
       button: "play",
       accepts: (e) =>
@@ -237,9 +247,19 @@ function catalogCommands(studio) {
     accepts: inTable,
   });
   $("now").onclick = () => registry.run("reveal");
-  add("reveal", "Jump to playing track", "J", reveal, () => !!playerId, {
-    button: "reveal",
-  });
+  add(
+    "reveal",
+    "Jump to playing track",
+    "J",
+    () => {
+      workspace.home();
+      reveal();
+    },
+    () => !!playerId,
+    {
+      button: "reveal",
+    },
+  );
   for (const [id, title, key, step] of [
     ["previous", "Previous track", "[", -1],
     ["next", "Next track", "]", 1],
@@ -333,10 +353,48 @@ function catalogCommands(studio) {
   }
   if (central) {
     add(
+      "home",
+      "Return to library",
+      "",
+      () => workspace.home(true),
+      () => workspace.active(),
+      { button: "toLibrary" },
+    );
+    for (const [id, title] of Object.entries(workspace.panelCommands)) {
+      add(
+        id,
+        title,
+        "",
+        () => workspace.control(id)?.click(),
+        () => !!workspace.control(id),
+      );
+    }
+    add("settings", "Settings", "", workspace.settings, ready, {
+      button: "settings",
+    });
+    add("sync", "Sync this Mac", "", () => workspace.open("sync"), ready, {
+      button: "syncDesk",
+    });
+    add(
+      "rekordbox",
+      "Open Rekordbox prep",
+      "",
+      () => workspace.open("rekordbox"),
+      ready,
+      { button: "rekordbox" },
+    );
+    add(
+      "localHistory",
+      "Sync history on this Mac",
+      "",
+      () => workspace.open("sync", "history"),
+      () => !!desktop && online(),
+    );
+    add(
       "state",
       "Open Library State",
       "",
-      () => window.open("/library-state", "_blank", "noopener,noreferrer"),
+      () => workspace.open("library-state"),
       online,
       { button: "libraryState" },
     );
@@ -344,12 +402,7 @@ function catalogCommands(studio) {
       "trackState",
       "Compare focused track in Library State",
       "",
-      () =>
-        window.open(
-          "/library-state#" + visible[current],
-          "_blank",
-          "noopener,noreferrer",
-        ),
+      () => workspace.open("library-state", visible[current]),
       () => online() && hasTrack(),
       { button: "trackState" },
     );

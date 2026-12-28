@@ -1,14 +1,13 @@
 # Library State
 
-Use **Library State** in the hosted sidebar for the whole catalog. **State ↗**
-in the toolbar opens the focused track. Both open a separate tab so an edit
-in progress stays in its original tab. The report covers the original import,
+Use **Library State** in the sidebar for the whole catalog. **State**
+in the toolbar opens the focused track. The report stays in the same window.
+Return to Library to resume a draft. The report covers the original import,
 new Staging admissions, review candidates and dismissed records.
 
 ## Capture evidence
 
-1. Start the helper online and open **Library State** from the
-   [Sync desk](http://127.0.0.1:8789/). Either Mac can scan. The active
+1. Run `dj` and choose [Library State](http://127.0.0.1:8788/#library-state). Either Mac can scan. The active
    preparation role is independent.
 2. To include Rekordbox, export the collection XML on this Mac with
    beatgrid information enabled. Choose it in the local page. Keep the
@@ -25,7 +24,7 @@ Use **Macs differ** to compare the devices, or **Metadata differences** to
 compare populated values across the catalog, MP3s and XML. Select a track
 to see the evidence. **File mismatches** includes missing paths and changed
 bytes. Expand a device's preview for proposed operations, including new
-local files. Use the regular Sync desk for a fresh plan before applying.
+local files. Use **Sync** for a fresh plan before applying.
 A label such as “delete” describes a missing copy that needs a decision.
 The preview cannot authorize or perform that deletion.
 
@@ -85,7 +84,7 @@ value that the original comparison would skip.
 | --- | --- | --- |
 | Keep values separately | Preserve different spellings or confirm an initial comparison | Check the values and confirm the baseline |
 | Update catalog | Write the chosen field as a versioned override | Sync each observed Mac and scan again |
-| Update catalog and working MP3 | Publish a verified ID3 derivative and the chosen catalog value | Review the server replacement in each Sync desk, then scan |
+| Update catalog and working MP3 | Publish a verified ID3 derivative and the chosen catalog value | Review the server replacement in Sync on each Mac, then scan |
 | Check a manual Rekordbox edit | Record an intended native value | Edit in Rekordbox and inspect a new collection export on each observed XML source |
 | Update catalog and MP3, then check Rekordbox | Publish the hub changes and track the native step separately | Sync, review the native edit, then scan files and fresh XML |
 
@@ -115,7 +114,7 @@ native field. Libsync labels remain separate from comments and My Tag.
    decision in one transaction. A retry of the same approval returns its
    recorded outcome. A hub approval never operates a Mac or Rekordbox.
 3. **Saved plans** works after a restart or lost reply. Open the existing
-   plan before retrying. If the Sync desk shows an interrupted operation,
+   plan before retrying. If Sync shows an interrupted operation,
    resume it there. Review each replacement. Preserve independent edits.
    For XML steps use a fresh collection export with beatgrids. **Recheck
    targets** saves partial progress. Every check re-reads the targets.
@@ -134,7 +133,7 @@ Sync and inspect again before editing an independent native copy.
 - The client uses the sync lock and the ordinary inventory and merge
   planner. It reads metadata on the same open file as the hash and checks
   folder stability. It neither creates a usable apply token nor replaces
-  the Sync desk's pending preview. Unsafe scans fail before publication.
+  a pending sync preview. Unsafe scans fail before publication.
 - The authenticated client submits a versioned summary to the hub. The
   hosted browser has read access only to this endpoint. Absolute media
   locations, raw XML, binary artwork, audio and native database files stay

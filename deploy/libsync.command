@@ -1,24 +1,23 @@
 #!/bin/bash
-# Keep the hub's credential and loopback forwarding private to this login.
+# The per-user LaunchAgent owns the helper and its SSH connection.
 set -eu
+umask 077
 cd "$HOME/.local/share/libsync"
-export PYTHONPATH="$PWD/src"
-export LIBSYNC_HUB_TOKEN="$(cat token)"
-host="$(cat host)"
-if [[ -f web-origin ]]; then
-    LIBSYNC_WEB_ORIGIN="$(cat web-origin)"
-    export LIBSYNC_WEB_ORIGIN
+if [[ "${1:-}" = --serve ]]; then
+    export PYTHONPATH="$PWD/src"
+    exec venv/bin/python -B -m libsync.companion
 fi
-if curl -fsS --max-time 2 http://127.0.0.1:8788/ 2>/dev/null | grep -q 'libsync'; then
-    open "${LIBSYNC_WEB_ORIGIN:-http://127.0.0.1:8788}/"
-    exit
+domain="gui/$(id -u)"
+label=org.libsync.companion
+if ! launchctl print "$domain/$label" >/dev/null 2>&1; then
+    launchctl bootstrap "$domain" "$HOME/Library/LaunchAgents/$label.plist"
 fi
-socket="$PWD/forward-$$"
-if ! ssh -fNM -S "$socket" -o BatchMode=yes -o ExitOnForwardFailure=yes \
-    -o ConnectTimeout=8 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
-    -L 127.0.0.1:18787:127.0.0.1:8787 "$host"; then
-    echo "Opening the last saved library offline."
-    exec venv/bin/python -B -m libsync.viewer workspace --open --offline
-fi
-trap 'ssh -S "$socket" -O exit "$host" 2>/dev/null || true' EXIT
-venv/bin/python -B -m libsync.viewer workspace --open
+url=http://127.0.0.1:8788/
+for ((i=0; i<40; i++)); do
+    if curl -fsS --noproxy '*' --max-time 1 "${url}api/device" 2>/dev/null | grep -q '"online"'; then
+        exec open "$url"
+    fi
+    sleep 0.15
+done
+echo "Mac helper unavailable. Opening the hosted library." >&2
+exec open "$(cat web-origin)/"

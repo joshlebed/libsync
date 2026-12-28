@@ -112,30 +112,47 @@ textarea { resize:vertical }
 <link rel="stylesheet" href="/soulseek.css">
 <link rel="stylesheet" href="/staging.css">
 <link rel="stylesheet" href="/autofill.css">
+<link rel="stylesheet" href="/workspace.css">
 <header>
   <div class="brand line"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4"/></svg><h1>libsync</h1></div>
   <button id="back" title="Previous view (Alt + Left)" aria-label="Previous view" disabled>‹</button><button id="forward" title="Next view (Alt + Right)" aria-label="Next view" disabled>›</button>
+  <button id="menu" aria-label="Browse views" aria-expanded="false" aria-controls="browse">☰</button>
+  <button id="toLibrary" hidden>‹ Library</button>
   <input id="search" type="search" aria-label="Search tracks" placeholder="Search tracks, artists, tags…  /">
   <small id="revision" class="push"></small>
   <span id="connection" aria-live="polite" title="Checking the library connection">Connecting</span>
-  <button id="syncDesk" title="Review laptop changes" hidden>Sync</button>
+
   <button id="intakeMobile" hidden>Staging</button>
   <button id="spMobile" hidden>Spotify</button>
   <button id="commands" title="Commands (⌘ or Ctrl + Shift + K)" aria-label="Commands"><span aria-hidden="true">⌘</span><span class="commandLabel"> Commands</span></button>
-  <button id="history">History</button><button id="help" aria-label="Keyboard shortcuts">?</button>
+  <button id="history" aria-label="History" title="History"><span>History</span></button><button id="help" aria-label="Keyboard shortcuts">?</button>
 </header>
 <div id="notice" hidden><span id="message" role="status"></span><button id="closeNotice" aria-label="Dismiss notification">×</button></div>
 <main>
-  <aside aria-label="Browse">
+  <aside id="browse" aria-label="Browse">
     <div class="over">Collection</div><div id="views"></div>
-    <button id="libraryState" hidden>Library State <small>↗</small></button>
+
     <button id="intakeOpen" hidden>Staging <small id="intakeCount">↗</small></button>
     <button id="spOpen" hidden>Spotify <small>↗</small></button>
     <button id="slOpen" hidden>Soulseek <small>↗</small></button>
+    <nav id="workspaceNav" aria-label="Preparation" hidden>
+      <div class="over clip" id="deviceName">Preparation</div>
+      <button id="syncDesk" data-panel="sync">Sync <small id="syncBadge"></small></button>
+      <button id="rekordbox" data-panel="rekordbox">Rekordbox</button>
+      <button id="libraryState" data-panel="library-state">Library State</button>
+    </nav>
     <div id="lists"></div>
+    <button id="settings" hidden>Settings <small>⚙</small></button>
   </aside>
   <div id="split" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Playlist sidebar width"></div>
-  <section aria-label="Tracks">
+  <section id="pages" aria-label="Preparation" hidden>
+    <div id="explain" hidden>
+      <h2 id="whyTitle"></h2><p id="why"></p>
+      <a id="openMac" class="primary">Open on this Mac</a>
+      <button id="retryMac" class="primary" hidden>Reconnect</button>
+    </div>
+  </section>
+  <section id="trackPane" aria-label="Tracks">
     <div class="bar">
       <select id="view" aria-label="Collection or playlist"></select>
       <div id="heading" class="clip"><div id="crumb" class="clip sub"></div><h2 id="title" class="clip">Library</h2></div>
@@ -144,7 +161,7 @@ textarea { resize:vertical }
       <button id="studioToggle" aria-pressed="false" aria-controls="studio" title="Tagging workspace (B)" disabled>Tagging</button>
       <button id="match" disabled title="Compatible key and ±3% BPM for the focused track (M)">Match</button>
       <button id="filterToggle" title="Filter tracks (F)">Filters</button>
-      <button id="trackState" title="Library State for this track" hidden>State ↗</button>
+      <button id="trackState" title="Library State for this track" hidden>State</button>
       <button id="columns" title="Sort and customize columns" aria-label="Sort and customize columns">Columns</button>
       <button id="dismiss" hidden>Dismiss</button><button id="approve" hidden>Approve</button>
       <button id="edit" class="primary" disabled>Edit tags</button>
@@ -270,12 +287,17 @@ textarea { resize:vertical }
   <div class="line"><button id="reverseCancel">Cancel</button><button class="primary" id="reverseConfirm">Confirm</button></div>
 </dialog>
 <dialog id="log" aria-labelledby="logTitle">
-  <div class="commandBar"><h2 id="logTitle">Version history</h2><button id="closeHistory">Close</button></div>
+  <div class="commandBar"><h2 id="logTitle">Version history</h2><button id="deviceHistory" hidden>Sync history</button><button id="closeHistory">Close</button></div>
   <div id="historyActions">
     <button id="savedUndo">Undo</button><button id="savedRedo">Redo</button>
   </div>
   <p class="sub" id="historyHint"></p>
   <div id="entries"></div>
+</dialog>
+<dialog id="preferences" aria-labelledby="prefTitle">
+  <div class="commandBar"><h2 id="prefTitle">Settings</h2><button id="prefClose">Done</button></div>
+  <p id="deviceInfo"></p><p id="syncInfo" class="sub"></p>
+  <div class="line"><button id="tableSettings">Table settings</button><button id="keySettings">Keyboard shortcuts</button></div>
 </dialog>
 <dialog id="keys" aria-labelledby="keyTitle">
   <h2 id="keyTitle">Keyboard shortcuts</h2>
@@ -423,6 +445,7 @@ textarea { resize:vertical }
 <script src="/spotify.js"></script>
 <script src="/tinykeys.js"></script>
 <script src="/registry.js"></script>
+<script src="/workspace.js"></script>
 <script src="/commands.js"></script>
 <script src="/history.js"></script>
 <script src="/tree.js"></script>
@@ -468,20 +491,23 @@ const track = id => catalog.tracks[id];
 const tags = id => track(id).tags;
 const title = id => tags(id).title || track(id).name;
 const helperOrigin='http://127.0.0.1:8788';
-const central=location.protocol==='https:';
+const desktop=document.documentElement.dataset.desktop;
+const hosted=location.protocol==='https:';
+const central=hosted||!!desktop;
 let savedTracks=null;
 function connectionStatus() {
   const offline=catalog?.offline;
-  const local=savedTracks||location.origin===helperOrigin;
+  const local=desktop||savedTracks||location.origin===helperOrigin;
   $('connection').textContent=offline?'Saved copy':local?'Local audio':'Streaming';
   $('connection').title=offline?'Read-only snapshot. Reload to reconnect.':local?
     'Prefer matching files on this Mac. Stream missing files from the hub.':
     'Using the private hub. Start dj on your Mac and reload to use local audio.';
   $('connection').dataset.mode=offline?'offline':local?'local':'hub';
-  $('syncDesk').hidden=!local||!!offline;
+  workspace.update();
 }
 function mediaUrl(kind,id) {
   const path='/'+kind+'/'+encodeURIComponent(id);
+  if(desktop && track(id)?.sha256)return path+'/'+track(id).sha256;
   const item=savedTracks?.[id];
   return item?.sha256 && item.sha256===track(id)?.sha256 ? helperOrigin+path+'/'+item.sha256 : path;
 }
@@ -494,7 +520,7 @@ function cover(id, box) {
   image.fetchPriority='low';
   image.crossOrigin='anonymous';
   image.onerror=()=>{
-    if(central && image.src.startsWith(helperOrigin+'/') && !catalog.offline){
+    if(hosted && image.src.startsWith(helperOrigin+'/') && !catalog.offline){
       image.src='/cover/'+encodeURIComponent(id);
     }else image.remove();
   };
@@ -503,13 +529,14 @@ function cover(id, box) {
   else setTimeout(()=>{if(image.isConnected)image.src=url;},75);
   box.replaceChildren(image);
 }
+let audition=null;
 function transport() {
   let index=playerId?visible.indexOf(playerId):current;
   if(playerId && playOrigin?.view===view){
     const exact=entries.findIndex(e=>e.pos===playOrigin.pos&&e.id===playerId);
     if(exact>=0)index=exact;
   }
-  $('play').disabled=!playerId&&!visible.length;
+  $('play').disabled=!playerId&&!audition&&!visible.length;
   $('prev').disabled=index<=0;
   $('next').disabled=index<0||index>=visible.length-1;
   return index;
@@ -562,7 +589,7 @@ function playback() {
 audio.onplay = audio.onpause = playback;
 audio.crossOrigin='anonymous';
 audio.onerror=()=>{
-  if(playerId && audio.src.startsWith(helperOrigin+'/play/') && central && !catalog.offline){
+  if(playerId && audio.src.startsWith(helperOrigin+'/play/') && hosted && !catalog.offline){
     audio.src='/play/'+encodeURIComponent(playerId);
     audio.play().catch(()=>notify('Unable to play this track.',true));
     return;
@@ -571,6 +598,7 @@ audio.onerror=()=>{
 };
 function listen(id,restart=false,index=current) {
   if(!id||!track(id))return;
+  audition=null;
   if (!restart && playerId === id && !audio.paused) return audio.pause();
   if (restart || playerId !== id || audio.error) {
     playerId = id;
@@ -778,13 +806,13 @@ form.onsubmit = async e => {
   } catch (error) { $('failure').textContent = error.message; }
   finally { $('save').disabled = $('cancel').disabled = false; }
 };
-$('syncDesk').onclick=()=>window.open('http://127.0.0.1:8789/','_blank','noopener,noreferrer');
+const workspace=libraryWorkspace();
 $('keys').querySelector('button').onclick=()=>$('keys').close();
 const studio=taggingStudio();
 const soulseek=central&&document.documentElement.hasAttribute('data-soulseek')?soulseekPanel():null;
 if(central){
   spotifyPanel();stagingPanel();
-  $('libraryState').hidden=$('trackState').hidden=false;
+  $('trackState').hidden=false;
 }
 const catalogActions=catalogCommands(studio);
 startLibrary();

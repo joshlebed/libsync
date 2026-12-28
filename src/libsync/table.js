@@ -390,6 +390,7 @@ function remember() {
 }
 function choose(i,mode='view') {
   if(!groups[i])return;
+  if(mode==='view')workspace.home();
   if(mode==='view'&&view===i&&$('head').children.length>1){tree.activate(i);return;}
   if(mode==='view'&&view!==i) {
     remember();
@@ -428,6 +429,7 @@ function rebuild(initial,refresh=false) {
   const oldGroups=groups;
   studio.index();
   $('revision').textContent='Revision '+catalog.revision;
+  workspace.update();
   groups=collections.map(path=>({path,parts:[path],ids:[]}));
   for(const [id,t] of Object.entries(catalog.tracks)) {
     const status=t.tags.review;
@@ -644,7 +646,7 @@ function wireControls() {
   };
   document.onkeydown=e=>{
     if(!groups||e.defaultPrevented||document.querySelector('dialog[open]')||e.isComposing)return;
-    if(catalogActions.keyboard(e)||e.ctrlKey||e.metaKey||e.altKey)return;
+    if(catalogActions.keyboard(e)||workspace.active()||e.ctrlKey||e.metaKey||e.altKey)return;
     if(e.target.closest('input:not([type=checkbox]),select,textarea,audio,[contenteditable]'))return;
     const key=e.key.toLowerCase();
     if(visible.length && !e.target.closest('#lists,#head,[role=separator]') &&
@@ -678,21 +680,21 @@ function unmatch({id,pos,prior}) {
 function startLibrary() {
   wireControls();
   filters=libraryFilters({root:$('filters'),search,onChange:()=>render(),onExit:()=>visible.length?move(current):search.focus(),onUnmatch:unmatch,onResults:()=>visible.length?jump(0):search.focus()});
-  if(central && 'serviceWorker' in navigator)navigator.serviceWorker.register('/worker.js').catch(()=>{});
+  if(hosted && 'serviceWorker' in navigator)navigator.serviceWorker.register('/worker.js').catch(()=>{});
   const live=request('/catalog');
   const snapshot=(central||location.origin===helperOrigin)?
-    request((central?helperOrigin:'')+'/snapshot').catch(()=>null):Promise.resolve(null);
+    request((hosted?helperOrigin:'')+'/snapshot').catch(()=>null):Promise.resolve(null);
   let settled=false;
   snapshot.then(data=>{
     if(!data)return;
-    if(central)savedTracks=data.tracks;
+    if(hosted)savedTracks=data.tracks;
     if(!settled)showCatalog(data,true);
     else if(catalog)connectionStatus();
   });
-  live.then(data=>{settled=true;showCatalog(data);}).catch(async error=>{
+  live.then(data=>{settled=true;showCatalog(data);workspace.route();}).catch(async error=>{
     settled=true;
     const stored=await snapshot;
-    if(stored){showCatalog(stored);return;}
+    if(stored){showCatalog(stored);workspace.route();return;}
     $('empty').textContent='Unable to load the library. Reload to try again.';
     notify(error.message,true);
   });

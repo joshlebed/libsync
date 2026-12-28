@@ -237,7 +237,7 @@ class Catalog(_Handler):
                     state_page(),
                     "text/html; charset=utf-8",
                     {
-                        "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+                        "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'",
                         "Referrer-Policy": "no-referrer",
                     },
                 )

@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "vendor": "node scripts/vendor_hotkeys.cjs",
-    "check": "node scripts/vendor_hotkeys.cjs --check && tsc --allowJs --checkJs --noEmit --strict --target ES2022 --moduleResolution bundler --module ESNext src/libsync/staging_model.js src/libsync/registry.js && prettier --check src/libsync/{staging_model,registry,commands,history}.js scripts/vendor_hotkeys.cjs tests/ui/*.test.cjs && node --test tests/ui/*.test.cjs"
+    "check": "node scripts/vendor_hotkeys.cjs --check && tsc --allowJs --checkJs --noEmit --strict --target ES2022 --moduleResolution bundler --module ESNext src/libsync/staging_model.js src/libsync/registry.js && prettier --check src/libsync/{staging_model,registry,commands,history,workspace}.js scripts/vendor_hotkeys.cjs tests/ui/*.test.cjs && node --test tests/ui/*.test.cjs"
   },
   "devDependencies": {
     "prettier": "3.6.2",

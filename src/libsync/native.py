@@ -415,7 +415,7 @@ class Native:
             )
             or data["tags"]
         ):
-            raise ValueError("Other changes need review. Use the normal Sync desk first.")
+            raise ValueError("Other changes need review. Use Sync first.")
         operations = []
         for uid in selected:
             track = tracks[uid]

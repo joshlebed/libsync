@@ -22,7 +22,7 @@ ERRORS = (OSError, ValueError, requests.RequestException)
 
 
 class Handler(BaseHTTPRequestHandler):
-    def respond(self, code, body, html=False):
+    def respond(self, code, body, html=False, *, panel=False):
         data = body if html else json.dumps(body).encode()
         self.send_response(code)
         self.send_header(
@@ -32,7 +32,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; media-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+            "connect-src 'self'; img-src 'self' data:; media-src 'self'; base-uri 'none'; "
+            "form-action 'none'; frame-ancestors " + ("'self'" if panel else "'none'"),
         )
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
@@ -62,16 +64,29 @@ class Handler(BaseHTTPRequestHandler):
         ):
             return self.respond(403, {"error": "Open the local URL"})
         if self.command == "GET":
+            if self.path == "/api/device" and hasattr(self.server, "connected"):
+                data = client.read()
+                return self.respond(
+                    200,
+                    {
+                        "device": data["device"],
+                        "revision": (data["state"] or {}).get("revision"),
+                        "pending": bool(data["pending"]),
+                        "online": self.server.connected.is_set(),
+                    },
+                )
             if self.path == "/library-state":
-                return self.respond(200, state_page(local=True), True)
+                return self.respond(200, state_page(local=True), True, panel=True)
             if self.path == "/observations":
                 return self.respond(200, client.request("GET", "/observations").json())
             if self.path == "/rekordbox":
                 return self.respond(
-                    200, Path(__file__).with_name("rekordbox.html").read_bytes(), True
+                    200, Path(__file__).with_name("rekordbox.html").read_bytes(), True, panel=True
                 )
-            if self.path == "/":
-                return self.respond(200, Path(__file__).with_name("desk.html").read_bytes(), True)
+            if self.path in ("/", "/sync"):
+                return self.respond(
+                    200, Path(__file__).with_name("desk.html").read_bytes(), True, panel=True
+                )
             if match := re.fullmatch(r"/cover/([a-f0-9]{32})", self.path):
                 data = self.server.media.cover(match[1])
                 if not data:
@@ -99,7 +114,7 @@ class Handler(BaseHTTPRequestHandler):
                     or "Transfer-Encoding" in self.headers
                     or len(self.headers.get_all("Content-Length", [])) != 1
                 ):
-                    return self.respond(403, {"error": "Use the local Sync desk"})
+                    return self.respond(403, {"error": "Use Sync on this Mac"})
                 if self.path == "/api/observations":
                     size = int(self.headers["Content-Length"])
                     if not 0 <= size <= MAX_XML:
@@ -171,11 +186,15 @@ class Handler(BaseHTTPRequestHandler):
 
 def serve(client, port=0, *, web_origin=None):
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    configure(server, client, web_origin)
+    return server
+
+
+def configure(server, client, web_origin):
     server.client = client
     server.native = Native(client)
     server.web_origin = web_origin
     server.media = Media(client)
-    return server
 
 
 def interactive(client):

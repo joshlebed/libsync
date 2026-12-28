@@ -78,8 +78,9 @@ a separate reviewed recovery has reconciled all of those gaps.
 
 The hub and Mac clients use the existing snapshot format. Older helpers
 can read and sync ordinary edits. Upgrade for explicit historical restore,
-recovered checkpoint handling, reconciliation, resumable imports and USB checks. A running launcher
-keeps its loaded code until restarted.
+recovered checkpoint handling, reconciliation, resumable imports and USB checks. Finish any open review or file operation first. Stop the old terminal
+launcher, or unload the login helper with
+`launchctl bootout gui/$(id -u)/org.libsync.companion`.
 
 Build from the exact deployed commit in a clean checkout. Use a new output
 path outside the checkout. Keep the commit and archive digest printed by the
@@ -101,12 +102,16 @@ venv/bin/python -B "$SCRIPT" install "$ARCHIVE" "$ARCHIVE_SHA256" "$EXPECTED_INS
 
 The installer checks the digest, takes the sync lock, rejects pending work,
 tests imports and both UI bundles and retains the previous package. Record
-the new fingerprint and rollback directory. Relaunch online to refresh the
-offline shell. Verify the current revision, draft count, local playback,
+the new fingerprint and rollback directory. Retain the old launcher.
+Install the corresponding `deploy/libsync.command` and configure the
+[login helper](catalog.md#laptop). Run `dj` and reload the window. Verify the current revision, draft count, local playback,
 native status and offline access. To undo the package update, run
 
 ```sh
 venv/bin/python -B "$SCRIPT" rollback "$ROLLBACK_DIRECTORY" "$NEW_FINGERPRINT"
 ```
 
-Package rollback leaves workspace data and the launcher's credentials in place.
+Package rollback leaves workspace data and credentials in place. Stop
+the login helper before rolling back. If the previous version required
+a terminal, remove the login job from automatic startup and restore its
+matching launcher before opening it.

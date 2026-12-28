@@ -12,12 +12,12 @@ import threading
 import webbrowser
 import zlib
 from collections import OrderedDict
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import requests
 
-from libsync import desk
+from libsync import desk, gateway, shell
 from libsync.catalog import display_catalog
 from libsync.client import Client
 from libsync.hub import backup_states
@@ -26,7 +26,7 @@ from libsync.media import TYPES, byte_range, chunks, metadata
 SNAPSHOT_ERRORS = (OSError, EOFError, ValueError, RecursionError, zlib.error, TypeError, KeyError)
 
 
-class Viewer(BaseHTTPRequestHandler):
+class Viewer(desk.Handler):
     timeout = 30
 
     def log_message(self, *args):
@@ -136,7 +136,7 @@ class Viewer(BaseHTTPRequestHandler):
             if not media:
                 self.send_data(saved["/catalog" if self.path == "/snapshot" else "/history"])
                 return
-            item = self.server.tracks.get(media[2])
+            item = self.server.saved_tracks.get(media[2])
             if item and item["sha256"] == media[3] and self.local_media(media[1], media[2], item):
                 return
         self.send_error(404)
@@ -152,12 +152,67 @@ class Viewer(BaseHTTPRequestHandler):
             return self.bridge_request()
         if (
             self.headers.get_all("Host") != [host]
-            or self.headers.get("Origin", "http://" + host) != "http://" + host
-            or self.headers.get("Sec-Fetch-Site", "none") not in ("same-origin", "none")
+            or self.headers.get_all("Origin", ["http://" + host]) != ["http://" + host]
+            or (
+                self.headers.get("Sec-Fetch-Site", "none") not in ("same-origin", "none")
+                and not (
+                    self.command == "GET"
+                    and self.path == "/"
+                    and self.headers.get("Sec-Fetch-Mode") == "navigate"
+                )
+            )
             or self.headers.get("Transfer-Encoding")
         ):
             self.send_error(403)
             return
+        desktop = hasattr(self.server, "client")
+        if desktop:
+            if self.command not in {"GET", "HEAD", "POST"}:
+                return self.respond(405, {"error": "Unknown method"})
+            if self.command == "POST" and (
+                self.headers.get_all("Origin") != ["http://" + host]
+                or self.headers.get_all("X-libsync") != ["1"]
+                or len(self.headers.get_all("Content-Length", [])) != 1
+                or not re.fullmatch("[0-9]{1,10}", self.headers["Content-Length"])
+            ):
+                return self.respond(403, {"error": "Use this Mac's library"})
+            # A saved tab can lag behind the live tab. Never substitute the
+            # newest audio for a different digest when playing the older copy.
+            media = re.fullmatch(r"/(play|cover)/([a-f0-9-]{36})/([0-9a-f]{64})", self.path)
+            if media and self.command in ("GET", "HEAD"):
+                kind, uid, digest = media.groups()
+                live = self.server.tracks.get(uid)
+                for item in (live, self.server.saved_tracks.get(uid)):
+                    if item and item["sha256"] == digest and self.local_media(kind, uid, item):
+                        return
+                if not live or live["sha256"] != digest or not self.server.connected.is_set():
+                    self.send_error(404)
+                    return
+                self.path = f"/{kind}/{uid}"
+            if self.path == "/saved-history" and self.command == "GET":
+                try:
+                    self.send_data(local_snapshot(self.server, self.server.client.root)["/history"])
+                except SNAPSHOT_ERRORS:
+                    self.send_error(404)
+                return
+            if not self.server.connected.is_set() and (
+                self.command == "POST"
+                or self.path not in ("/", "/snapshot", "/api/device")
+                and not self.path.startswith(("/play/", "/cover/"))
+            ):
+                return self.respond(503, {"error": "Offline · Reconnect to the hub"})
+            if self.path.startswith(("/stage/", "/spotify/", "/soulseek/")):
+                return gateway.relay(self)
+            if (
+                self.path.startswith(("/api/", "/audio/"))
+                or self.path
+                in ("/sync", "/library-state", "/rekordbox", "/observations", "/reconcile")
+                or re.fullmatch(r"/cover/[a-f0-9]{32}", self.path)
+            ):
+                if self.command == "HEAD":
+                    self.send_error(405)
+                    return
+                return super().do_GET()
         body = None
         headers = {"Authorization": "Bearer " + self.server.token}
         if self.command == "POST":
@@ -174,7 +229,11 @@ class Viewer(BaseHTTPRequestHandler):
             body = self.rfile.read(int(lengths[0]))
             headers["X-libsync"] = "1"
         elif self.path == "/":
-            page = saved_shell(self.server)
+            # A network-cached script must never run with local write access.
+            if desktop:
+                page = shell.desktop(self.server.web_origin)
+            else:
+                page = saved_shell(self.server)
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header(
@@ -188,7 +247,7 @@ class Viewer(BaseHTTPRequestHandler):
                 self.wfile.write(page)
             return
         elif asset := re.fullmatch(
-            r"/(?:tree|filters|table|studio|spotify|tinykeys|registry|commands|history)\.(js|css)",
+            r"/(?:tree|filters|table|studio|spotify|tinykeys|registry|commands|history|workspace)\.(js|css)",
             self.path,
         ):
             try:
@@ -221,6 +280,8 @@ class Viewer(BaseHTTPRequestHandler):
             media = re.fullmatch(r"/(play|cover)/([a-f0-9-]{36})", self.path)
             if media and self.local_media(*media.groups()):
                 return
+            if desktop and not self.server.connected.is_set():
+                return self.respond(503, {"error": "Offline · File unavailable"})
             if self.server.offline is not None:
                 if self.command == "POST":
                     self.send_error(403, "Offline library is read-only")
@@ -231,6 +292,10 @@ class Viewer(BaseHTTPRequestHandler):
                     return
                 self.send_data(data)
                 return
+            if "gzip" in self.headers.get("Accept-Encoding", ""):
+                headers["Accept-Encoding"] = "gzip"
+            else:
+                headers["Accept-Encoding"] = "identity"
             with requests.Session() as session:
                 session.trust_env = False
                 with session.request(
@@ -325,12 +390,15 @@ def serve(port, token, local_port=0, *, cache=None, web_origin=None):
     server.web_origin = web_origin
     server.cache = cache
     server.tracks = {}
+    server.saved_tracks = {}
     server.offline = None
     server.index_lock = threading.Lock()
     server.thumbnails = OrderedDict()
     server.live_revision = -1
     server.snapshot_lock = threading.Lock()
     server.snapshot_key = None
+    server.connected = threading.Event()
+    server.connected.set()
     return server
 
 
@@ -357,6 +425,7 @@ def local_snapshot(server, workspace):
             "/history": json.dumps(history[::-1]).encode(),
         }
         with server.index_lock:
+            server.saved_tracks = data["tracks"]
             if server.live_revision < 0:
                 server.tracks = data["tracks"]
         server.snapshot = snapshot
@@ -370,6 +439,14 @@ def open_snapshot(server, workspace):
         server.cache = workspace / "blobs"
 
 
+def desktop(client, origin, port=0):
+    if not re.fullmatch(r"https://[a-zA-Z0-9.-]+:[0-9]+", origin):
+        raise ValueError("Invalid private library URL")
+    server = serve(client.port, client.token, port, cache=client.root / "blobs", web_origin=origin)
+    desk.configure(server, client, origin)
+    return server
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("workspace", type=Path)
@@ -378,40 +455,26 @@ def main():
     args = parser.parse_args()
     client = Client(args.workspace, os.environ["LIBSYNC_HUB_TOKEN"])
     origin = os.environ.get("LIBSYNC_WEB_ORIGIN")
-    if origin and not re.fullmatch(r"https://[a-zA-Z0-9.-]+:[0-9]+", origin):
-        parser.error("Invalid private library URL")
     with (
-        serve(
-            client.read()["port"],
-            client.token,
-            8788,
-            cache=client.root / "blobs",
-            web_origin=origin,
-        ) as server,
-        desk.serve(client, 8789, web_origin=origin) as sync,
-    ):
+        desktop(client, origin, 8788)
+        if origin
+        else serve(client.port, client.token, 8788, cache=client.root / "blobs")
+    ) as server:
         if args.offline:
             try:
                 open_snapshot(server, client.root)
             except SNAPSHOT_ERRORS:
                 parser.error("No readable saved library. Connect to the hub and sync first.")
+            server.connected.clear()
             client.token = ""
-        threading.Thread(target=sync.serve_forever, daemon=True).start()
         url = "http://127.0.0.1:8788/"
-        if not args.offline and origin:
-            threading.Thread(target=refresh_shell, args=(server,), daemon=True).start()
-            url = origin + "/"
-        print(
-            f"Library  {url}\nSync     http://127.0.0.1:8789/\nKeep this window open.", flush=True
-        )
+        print(f"libsync  {url}", flush=True)
         if args.open:
             webbrowser.open(url)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             pass
-        finally:
-            sync.shutdown()
 
 
 if __name__ == "__main__":

@@ -1,0 +1,37 @@
+#menu { display:none }
+#browse { overflow:auto }
+#workspaceNav { border-top:1px solid var(--line); padding-top:12px; margin-top:9px }
+#workspaceNav button,#settings { font-size:12px; padding:5px 9px }
+#workspaceNav small { color:var(--accent); font-size:11px }
+#lists { min-height:115px }
+#settings { border-top:1px solid var(--line); margin-top:5px; border-radius:0; padding-top:9px }
+#pages iframe { width:100%; height:100%; flex:1; min-height:0; border:0 }
+#pages { min-height:0; overflow:auto }
+#explain { max-width:450px; margin:auto; padding:32px; line-height:1.6 }
+#explain p { color:var(--dim); margin:10px 0 18px }
+#explain a { display:inline-block; padding:7px 14px; border-radius:7px; text-decoration:none }
+.inPanel :is(#trackPane,#studio),.inPanel #forward,.inPanel #back { display:none }
+.inPanel #browse { display:flex }
+.inPanel #views [aria-pressed=true] { color:var(--dim); font-weight:450; background:none }
+.inPanel #lists [aria-selected=true] { background:none; color:var(--dim) }
+.inPanel #toLibrary { background:none; border:0; color:var(--accent) }
+.readonly :is(#spOpen,#slOpen,#intakeOpen,#spMobile,#intakeMobile,#trackState) { display:none }
+@media (max-width:860px) {
+  #menu { display:block; padding:4px 7px }
+  #browse,.inPanel #browse { display:none }
+  body.browsing #browse { display:flex; position:absolute; z-index:9; width:min(290px,85vw); inset:0 auto 0 0; background:var(--base); box-shadow:12px 0 36px #0007 }
+  main { position:relative }
+  .inPanel.tagging main { flex-direction:row }
+  .inPanel :is(#spMobile,#intakeMobile) { display:none }
+}
+@media (max-width:650px) {
+  header { flex-wrap:wrap }
+  #search { min-width:65px }
+  #connection { margin-left:auto }
+}
+@media (max-width:650px) {
+  #history span { display:none }
+  #history::before { content:'↶'; font-size:16px; line-height:1 }
+  #history { height:28px; width:28px }
+  #search { min-width:32px }
+}

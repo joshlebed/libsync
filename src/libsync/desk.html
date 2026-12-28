@@ -189,6 +189,11 @@ dialog .line { font-size:13px }
   .track { scroll-margin-top:60px }
   footer { gap:6px 12px }
 }
+html.panel .brand,html.panel header a,html.panel #help,html.panel #device,html.panel #transport,html.panel footer { display:none }
+html.panel header { background:#181a20; min-height:52px; gap:10px }
+html.panel header::before { content:'Sync'; font-weight:650; font-size:16px }
+
+@media(max-width:560px) { html.panel header::before { display:none } }
 </style>
 <header>
   <div class="brand"><svg class="logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path stroke="currentColor" d="M3 10v4m4-8v12"/><path d="M12 3v18"/><path stroke="currentColor" d="M17 7v10m4-7v4"/></svg><h1>libsync</h1></div>
@@ -382,6 +387,7 @@ function controls() {
   const n = plan?.items.length || 0, missing = n - decisions.size;
   $('tracks').textContent = count(plan?.tracks ?? status.tracks ?? 0);
   $('revision').textContent = plan?.revision ?? status.history?.[0]?.revision ?? '—';
+  if(embedded)parent.dispatchEvent(new CustomEvent('sync-preview',{detail:plan?n:null}));
   $('counter').textContent = plan ? count(decisions.size) + ' of ' + count(n) + ' ready' : 'Manual sync';
   $('meter').hidden = !n;
   $('fill').style.width = (n ? 100 * decisions.size / n : 0) + '%';
@@ -421,7 +427,16 @@ function buttonFor(item,choice,detail) {
   return b;
 }
 
-const player = $('player');
+const embedded=!!window.frameElement;
+document.documentElement.classList.toggle('panel',embedded);
+if(embedded){
+  $('library').textContent='Local files';
+  $('past').textContent='Sync history';
+}
+function refreshCheckpoint(){
+  if(!working&&!plan)request('status');
+}
+const player = embedded ? parent.document.querySelector('footer audio') : $('player');
 let playing = null;
 function title(it) { return it.title || it.name.replace(/\.[^.]+$/, ''); }
 function searchable(it,query) {
@@ -443,7 +458,8 @@ function identity(it) {
   return copy;
 }
 function updatePlay(button) {
-  const active = playing?.audio === button.dataset.audio && !player.paused;
+  const active = playing?.audio === button.dataset.audio && !player.paused &&
+    player.getAttribute('src')==='/audio/'+playing.audio;
   button.textContent = active ? 'Ⅱ' : '▶';
   button.setAttribute('aria-label',(active?'Pause ':'Play ')+button.title);
 }
@@ -458,6 +474,7 @@ function playButton(it) {
 }
 function stopAudio() {
   playing = null;
+  if(embedded){ parent.stopAudition();return; }
   player.pause();
   player.removeAttribute('src');
   player.load();
@@ -465,6 +482,7 @@ function stopAudio() {
 }
 function togglePlay(it) {
   if (!it?.audio) return;
+  if(embedded){playing=it;parent.auditionFile(it,title(it));return;}
   if (playing?.audio === it.audio && !player.paused) return player.pause();
   if (playing?.audio !== it.audio) {
     playing = it;
@@ -694,6 +712,7 @@ async function request(action) {
     if (action === 'preview') showPlan(result);
     else {
       statusView(result);
+      if(embedded&&applying)parent.dispatchEvent(new Event('library-changed'));
       if (pending) empty('Interrupted sync', 'Resume the previously approved changes before scanning again.');
       else if (applying) empty('Sync complete', 'Check for changes again after your next edit.');
       else empty('Ready to compare', 'Review changes before syncing your library.');
@@ -765,7 +784,7 @@ $('help').onclick = () => $('shortcuts').showModal();
 $('closeHelp').onclick = () => $('shortcuts').close();
 
 document.addEventListener('keydown',e=>{
-  if (e.isComposing || e.altKey || document.querySelector('dialog[open]')) return;
+  if (e.defaultPrevented || e.isComposing || e.altKey || document.querySelector('dialog[open]')) return;
   const key = e.key;
   if (e.target===player) return;
   if (e.target===$('lookup')) {
@@ -794,7 +813,11 @@ document.addEventListener('keydown',e=>{
   const browsing = !$('collection').hidden;
   if (key===' ' && !e.target.closest('button') && $('history').hidden) {
     e.preventDefault();
-    if (!e.repeat) togglePlay(browsing ? selected : visible.find(it=>it.id===cursor));
+    if (!e.repeat){
+      const item=browsing?selected:visible.find(it=>it.id===cursor);
+      if(item)togglePlay(item);
+      else if(embedded)parent.toggleTransport();
+    }
     return;
   }
   if (browsing) {

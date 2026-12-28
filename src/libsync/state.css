@@ -414,3 +414,4 @@ tr.diff th {
 #detail > button {
   margin-block: 10px;
 }
+.panel #home,.panel #home+span { display:none }
