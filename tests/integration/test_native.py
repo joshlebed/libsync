@@ -308,6 +308,8 @@ def test_assisted_browser_roundtrip(tmp_path):
                     check.check()
                 page.get_by_text("Sign off for this revision", exact=True).click()
                 expect(page.locator("#revision")).to_contain_text("1 ready here")
+                page.get_by_text("Preview USB playlist", exact=True).click()
+                expect(page.locator("#setReview")).to_contain_text("No grid exported")
                 page.get_by_text("Offline and USB checks", exact=False).first.click()
                 page.once("dialog", lambda dialog: dialog.accept())
                 page.get_by_text("Record Offline playback", exact=True).click()
@@ -464,7 +466,15 @@ def test_hardware_evidence_belongs_to_signed_version_and_device(tmp_path):
             move(n, "verify", token=observation["token"])
 
         def test(target, confirmed=True):
-            move(n, "trial", uid=uid, test=target, confirmed=confirmed)
+            move(
+                n,
+                "trial",
+                uid=uid,
+                test=target,
+                confirmed=confirmed,
+                usb="Test set",
+                firmware="unknown",
+            )
 
         def status():
             return n.status()["entries"][0]["trials"]
@@ -478,9 +488,24 @@ def test_hardware_evidence_belongs_to_signed_version_and_device(tmp_path):
         with pytest.raises(ValueError):
             test("Offline playback", False)
         test("Offline playback")
+        preview = move(n, "preflight", playlist=["Night"])
+        assert len(preview["rows"]) == 1 and not preview["rows"][0]["issues"]
+        with pytest.raises(ValueError):
+            test("CDJ-3000")
+        test("USB export")
+        with pytest.raises(ValueError):
+            move(
+                n,
+                "trial",
+                uid=uid,
+                test="CDJ-3000",
+                confirmed=True,
+                usb="different",
+                firmware="test",
+            )
         for model in ("CDJ-2000NXS", "CDJ-3000"):
             test(model)
-        assert len(status()["checks"]) == 3
+        assert len(status()["checks"]) == 4
         with pytest.raises(ValueError):
             test("USB cue return")
         cue.set("Start", "6")

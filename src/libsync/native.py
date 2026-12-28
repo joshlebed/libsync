@@ -64,6 +64,7 @@ class Native:
         self.plan = None
         self.out = None
         self.imports = Imports(self.root)
+        self.playlists = []
         # None means no local observation this session. An empty dict means none matched.
         self.inspected = None
 
@@ -191,6 +192,7 @@ class Native:
             recovery=resume if synced and self.baseline is None else None,
             importWarning=warning,
             batchIds=list(batch["tracks"]) if batch else [],
+            playlists=self.playlists if baseline else [],
             needsImport=bool(batch and (batch["new"] or batch["playlists"])),
             canOffer=bool(
                 baseline
@@ -307,6 +309,7 @@ class Native:
             if previous_file.is_file() and not previous_file.is_symlink():
                 diff = observation_diff(parse_export(previous_file.read_bytes()), observed)
             self.baseline = raw
+            self.playlists = performance.playlists(observed)
             self.inspected = evidence
             token = secrets.token_urlsafe(24)
             self.pending = (token, time.monotonic() + 1800, state, ledger["generation"], evidence)
@@ -512,10 +515,26 @@ class Native:
                     raise ValueError("Inspect a fresh native export first.")
                 return self._publish(body, action)
             data, state, ledger = self._current(body)
-            if action in ("offer", "cleanup", "check", "trial") and body.get("baseline") != (
-                hashlib.sha256(self.baseline).hexdigest() if self.baseline else ""
-            ):
+            if action in ("offer", "cleanup", "check", "trial", "preflight") and body.get(
+                "baseline"
+            ) != (hashlib.sha256(self.baseline).hexdigest() if self.baseline else ""):
                 raise ValueError("The inspected export changed. Refresh and review the tracks.")
+            if action == "preflight":
+                if not self.baseline or state != data["state"]:
+                    raise ValueError("Sync and inspect a fresh collection before reviewing a set")
+                with self.client.locked():
+                    self.client._check_folder(data)
+                    status = self.status()
+                    ready = {e["uid"] for e in status["entries"] if e["ready"] and e["canTest"]}
+                    report = performance.preflight(
+                        state,
+                        parse_export(self.baseline),
+                        body.get("playlist"),
+                        self.client.music,
+                        ready,
+                    )
+                    self._current(body)
+                    return report
             if action == "cleanup":
                 uid = body.get("uid")
                 if (
@@ -576,6 +595,8 @@ class Native:
                     uid=uid,
                     xml=receipt["xml"],
                     test=body.get("test"),
+                    usb=body.get("usb"),
+                    firmware=body.get("firmware"),
                     confirmed=body.get("confirmed"),
                     restart=body.get("restart"),
                 )

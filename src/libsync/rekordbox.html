@@ -83,6 +83,7 @@ summary { cursor:pointer; color:var(--accent) }
   <section id="signed" hidden><h2>3 · Check the set</h2>
     <p>After cueing and filing, sync your changes and verify the export again. Sign off each track above. Check the first and last downbeat and listen offline.</p>
     <p>For a spare USB, use Rekordbox Export mode. Verify the original Device Library, playlist order, artwork, waveforms, loops and memory cues on both players. Check hot cues A–C on the CDJ-2000NXS and A–H on the CDJ-3000.</p>
+    <div id="setReview"></div>
     <p>Ready here means you signed off on this track and its verified prep on this Mac. USB export and physical player tests are separate.</p>
   </section>
   <section id="transfer" hidden><h2>Handoff</h2>
@@ -190,6 +191,25 @@ function checklist(item,article){
   }));
   article.append(list);
 }
+function setReview(){
+  const host=$('setReview');host.replaceChildren();
+  if(!state.playlists.length)return;
+  const select=el('select');select.setAttribute('aria-label','Playlist for USB review');
+  select.style.maxWidth='100%';
+  for(const [i,p] of state.playlists.entries()){
+    const option=el('option',p.parts.join(' / ')+' · '+p.count);option.value=String(i);select.append(option);
+  }
+  const out=el('div');select.onchange=()=>out.replaceChildren();
+  host.append(line(select,action('Preview USB playlist',async()=>{
+    const playlist=state.playlists[Number(select.value)].parts;
+    const result=await api('preflight',{playlist});
+    const issues=result.rows.filter(r=>r.issues.length).length;
+    out.replaceChildren(el('p',result.rows.length+' in native order · '+issues+' need review · r'+result.revision,issues?'bad':'good'));
+    for(const [i,row] of result.rows.entries())out.append(el('p',(i+1)+'. '+row.name+
+      (row.issues.length?' · '+row.issues.join(' · '):'')+(row.late.length?' · Check fallback for '+row.late.join(', '):''),row.issues.length?'bad':''));
+    out.append(el('p','Check USB-only edits in Rekordbox. This preview reads the collection export and local files. Rekordbox writes the USB.'));
+  })),out);
+}
 function trials(item,article){
   const report=item.trials;
   if(!report?.checks)return;
@@ -207,15 +227,23 @@ function trials(item,article){
     }));
   }
   if(!item.ready)panel.append(el('p','Sign off this version to begin player checks.'));
-  else for(const test of ['Offline playback',...players]){
+  else for(const test of ['Offline playback','USB export',...players]){
     const result=report.checks[test];
-    if(result){panel.append(el('p',test+' checked '+new Date(result).toLocaleString(),'good'));continue;}
+    if(result){
+      panel.append(el('p',test+' checked '+new Date(result.at).toLocaleString()+' · r'+result.revision+(result.usb?' · '+result.usb:'')+(result.firmware?' · Firmware '+result.firmware:''),'good'));
+      if(test!=='USB export')continue;
+    }
     if(!item.canTest||test!=='Offline playback'&&!report.checks['Offline playback'])continue;
-    const message=test==='Offline playback'?'I played this track offline on this Mac, checked the cues, loop and beatgrid, and reconnected.':
+    if(players.includes(test)&&!report.checks['USB export'])continue;
+    const message=test==='USB export'?'I exported this version with Rekordbox to a spare USB, checked the Device Library and safely ejected it. A new export resets player checks.':test==='Offline playback'?'I played this track offline on this Mac, checked the cues, loop and beatgrid, and reconnected.':
       'I played the spare USB on the '+test+' and checked artwork, waveform, playlists, beatgrid, loops, memory cues and '+(test===players[0]?'A–C hot cues and fallbacks.':'A–H hot cues.');
-    panel.append(line(action('Record '+test,()=>{
+    panel.append(line(action(result?'Record another export':'Record '+test,()=>{
       if(report.canReturn&&!confirm('Start over without confirming a USB cue return?'))return;
-      if(confirm(item.name+'\n'+message))return change('trial',{uid:item.uid,test,confirmed:true,restart:report.canReturn});
+      const usb=test==='USB export'?prompt('Spare USB and set name')?.trim():report.checks['USB export']?.usb;
+      if(test==='USB export'&&!usb)return;
+      const firmware=players.includes(test)?prompt('Firmware on '+test+' or unknown')?.trim():null;
+      if(players.includes(test)&&!firmware)return;
+      if(confirm(item.name+'\n'+message+(usb?'\nUSB · '+usb:'')))return change('trial',{uid:item.uid,test,usb,firmware,confirmed:true,restart:report.canReturn});
     })));
   }
   if(done===2)panel.append(el('p','Change one cue on the spare USB, bring it back through Rekordbox, then inspect and publish the new XML here.'));
@@ -248,7 +276,9 @@ async function refresh(scan=null){
   if(state.staging)$('staging').href=state.staging;
   const empty=!state.entries.length;
   $('owner').textContent=state.active?'Preparing on '+state.active:state.offered?'Handoff offered by '+state.offered:empty?'No approved arrivals yet':'Choose the active Mac';
-  $('chooser').hidden=$('batch').hidden=$('signed').hidden=empty;
+  $('batch').hidden=empty;
+  $('chooser').hidden=false;$('signed').hidden=empty&&!state.baseline;
+  setReview();
   $('transfer').hidden=!state.offered&&(!state.active||mine&&!state.entries.some(e=>e.source));
   $('revision').textContent='Server revision '+state.revision+' · '+(state.synced?'Local catalog current':'Sync required')+' · '+state.entries.filter(e=>e.ready).length+' ready here';
   $('baseline').textContent=state.baseline?(inspectedFile?.xml===state.baseline?'Inspected · '+inspectedFile.name:'Collection inspected'):'No export selected';
