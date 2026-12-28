@@ -153,3 +153,64 @@ def test_stale_after_render(stage, monkeypatch):
         stage.commit(plan["token"])
     assert stage.hub.state()["revision"] == 0
     assert stage.row(pick["id"])["draft"]["fields"]["album"] == "A better edition"
+
+
+def test_cover_failure_preserves_previous(stage, monkeypatch):
+    import io
+
+    from PIL import Image
+    from test_staging import picture
+
+    from libsync.durable import replacement_path
+
+    pick = arrival(stage)
+    key = pick["id"]
+    row = stage.set_art(key, pick["version"], picture())
+    folder = stage.root / key
+    path = replacement_path(folder, row["replacement"])
+    data = path.read_bytes()
+    path.rename(folder / "replacement.jpg")
+    second = io.BytesIO()
+    Image.new("RGB", (50, 50), "yellow").save(second, "PNG")
+
+    def fail(*a, **kw):
+        raise OSError("disk full")
+
+    with monkeypatch.context() as m:
+        m.setattr(stage, "_save", fail)
+        with pytest.raises(OSError):
+            stage.set_art(key, row["version"], second.getvalue())
+    s = reopen(stage)
+    assert replacement_path(folder, s.row(key)["replacement"]).read_bytes() == data
+    s.commit(s.preview([row])["token"])
+
+
+def test_checkpoint_reopens_after_pointer_failure(tmp_path, monkeypatch):
+    import test_native as native
+
+    from libsync import catalog
+
+    hub = Hub(tmp_path / "hub")
+    s, k = native.library(hub, tmp_path)
+    with native.running(catalog.serve(hub, "test")) as port:
+        native.initialize(tmp_path / "client", "one", port)
+        n = native.Native(native.Client(tmp_path / "client", "test"))
+        native.move(n, "claim")
+        doc = native.ET.tostring(native.package_for(n, k))
+        report = n.observe(doc)
+        replace = os.replace
+
+        def stop(src, dest):
+            if str(dest).endswith("last-verified.xml"):
+                raise OSError("lost pointer")
+            replace(src, dest)
+
+        with monkeypatch.context() as m:
+            m.setattr(os, "replace", stop)
+            with pytest.raises(OSError):
+                native.move(n, "verify", token=report["token"])
+        assert k in s.prep.status()["published"]
+        n = native.Native(n.client)
+        assert not n.status()["entries"][0]["removable"]
+        n.observe(doc)
+        assert (n.root / "last-verified.xml").read_bytes() == doc

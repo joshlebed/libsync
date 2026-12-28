@@ -2,15 +2,14 @@
 
 import hashlib
 import json
-import os
 import secrets
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from pathlib import Path
 
+from libsync.durable import publish
 from libsync.exchange import (
     INBOX,
     digest,
@@ -256,6 +255,21 @@ class Native:
                         del evidence[uid]
             self._secure()
             previous_file = self.root / "last-verified.xml"
+            # A verified publish can outlive its local pointer update.
+            if prior:
+                latest = max(prior.values(), key=lambda r: r["at"])["xml"]
+                saved = self.root / (latest + ".xml")
+                if (
+                    saved.is_file()
+                    and not saved.is_symlink()
+                    and digest(saved) == latest
+                    and (
+                        not previous_file.is_file()
+                        or previous_file.is_symlink()
+                        or digest(previous_file) != latest
+                    )
+                ):
+                    publish(previous_file, saved.read_bytes())
             diff = None
             if previous_file.is_file() and not previous_file.is_symlink():
                 diff = observation_diff(parse_export(previous_file.read_bytes()), observed)
@@ -324,13 +338,7 @@ class Native:
         self._secure()
         key = hashlib.sha256(self.baseline).hexdigest()
         checkpoint = self.root / (key + ".xml")
-        if not checkpoint.exists():
-            with checkpoint.open("xb") as f:
-                f.write(self.baseline)
-                f.flush()
-                os.fsync(f.fileno())
-        if checkpoint.is_symlink() or digest(checkpoint) != key:
-            raise ValueError("Checkpoint differs")
+        publish(checkpoint, self.baseline, immutable=True)
         self._submit(
             data,
             state,
@@ -339,9 +347,7 @@ class Native:
             tracks=rows,
             nativeChecked=body.get("nativeChecked") is True,
         )
-        with tempfile.NamedTemporaryFile(dir=self.root, delete=False) as f:
-            f.write(self.baseline)
-        os.replace(f.name, self.root / "last-verified.xml")
+        publish(self.root / "last-verified.xml", self.baseline)
         self.pending = self.plan = None
         return dict(verified=len(rows))
 

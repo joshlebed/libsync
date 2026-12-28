@@ -17,6 +17,7 @@ from pathlib import Path, PurePosixPath
 from uuid import UUID, uuid4
 
 from libsync import intake_audio as audio
+from libsync.durable import publish, replacement_path
 from libsync.exchange import INBOX, digest, library_index, normalized, playlist_key
 from libsync.hub import CHUNK, DIGEST, Problem, _sync_dir
 from libsync.prep import Prep, receipt_current
@@ -321,8 +322,9 @@ class Staging:
                 else:
                     os.link(temp.name, target)
                 if picture:
-                    (folder / "sibling.jpg").write_bytes(picture)
+                    publish(folder / "sibling.jpg", picture)
                 _sync_dir(folder)
+                _sync_dir(self.root)
                 self._save(
                     dict(
                         id=key,
@@ -460,9 +462,12 @@ class Staging:
                         art = sibling.read_bytes()
                         meta["siblingArt"] = True
                     if art:
-                        (folder / "front.jpg").write_bytes(art)
+                        publish(folder / "front.jpg", art)
                         meta["cover"] = hashlib.sha256(art).hexdigest()
+                    with out.open("rb") as f:
+                        os.fsync(f.fileno())
                     os.replace(out, folder / "preview.mp3")
+                    _sync_dir(folder)
                     draft = dict(
                         name=Path(row["name"]).stem + ".mp3",
                         fields=meta["suggested"],
@@ -533,11 +538,8 @@ class Staging:
             if row["state"] != "review":
                 raise ValueError
             folder = self.root / key
-            dest = folder / "replacement.jpg"
-            with tempfile.NamedTemporaryFile(dir=folder, delete=False) as f:
-                f.write(picture)
-            os.replace(f.name, dest)
             row["replacement"] = hashlib.sha256(picture).hexdigest()
+            publish(folder / (row["replacement"] + ".jpg"), picture, immutable=True)
             row["draft"]["art"] = "replace"
             row["manual"] = sorted(set(row.get("manual", [])) | {"art"})
             self._save(row)
@@ -772,7 +774,7 @@ class Staging:
                 if hashlib.sha256(image).hexdigest() != meta["cover"]:
                     raise ValueError("Cover changed")
             if art == "replace":
-                image = (folder / "replacement.jpg").read_bytes()
+                image = replacement_path(folder, row["replacement"]).read_bytes()
                 if hashlib.sha256(image).hexdigest() != row["replacement"]:
                     raise ValueError("Cover changed")
             with tempfile.TemporaryDirectory(dir=folder) as d:

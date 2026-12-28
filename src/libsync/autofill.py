@@ -5,7 +5,6 @@ import io
 import json
 import re
 import secrets
-import tempfile
 import time
 import unicodedata
 from collections import Counter
@@ -14,6 +13,7 @@ from pathlib import Path
 from PIL import Image
 
 from libsync import cover_search, intake_audio
+from libsync.durable import publish, replacement_path
 from libsync.exchange import INBOX, playlist_key
 from libsync.hub import Problem
 from libsync.staging import MAX_BATCH, _json, _validate_draft
@@ -317,7 +317,12 @@ def album_cover(row, rows, root):
             continue
         if d["art"] == "replace":
             sha = donor.get("replacement")
-            name = "replacement.jpg"
+            if not sha:
+                continue
+            try:
+                name = replacement_path(root / donor["id"], sha).name
+            except (ValueError, OSError):
+                continue
         elif d["art"] == "normalize":
             sha = donor["meta"].get("cover")
             name = "front.jpg"
@@ -641,7 +646,7 @@ class AutoFill:
                         image = plan["pictures"][key]
                         row["replacement"] = hashlib.sha256(image).hexdigest()
                         prior["newCover"] = True
-                        covers.append((key, image))
+                        covers.append((key, row["replacement"], image))
                 saved.append(row)
                 previous.append(prior)
             if not saved:
@@ -668,11 +673,8 @@ class AutoFill:
                 ]
                 if len(set(uris)) != len(uris):
                     raise ValueError("Choose one version per Spotify track")
-            for key, image in covers:
-                folder = self.stage.root / key
-                with tempfile.NamedTemporaryFile(dir=folder, delete=False) as tmp:
-                    tmp.write(image)
-                Path(tmp.name).replace(folder / "replacement.jpg")
+            for key, sha, image in covers:
+                publish(self.stage.root / key / (sha + ".jpg"), image, immutable=True)
             self._save(saved, plan["revision"])
             del self.plans[token]
             undo = secrets.token_hex(20)

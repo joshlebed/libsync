@@ -230,7 +230,7 @@ def test_routes(tmp_path, monkeypatch):
         )
         planned = preview(server.staging)
         folder = server.staging.root / key
-        (folder / "replacement.jpg").write_bytes(b"changed")
+        (folder / (server.staging.row(key)["replacement"] + ".jpg")).write_bytes(b"changed")
         with pytest.raises(ValueError, match="Cover changed"):
             server.staging.commit(planned["token"])
         assert hub.state()["revision"] == 0

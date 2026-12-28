@@ -5,6 +5,7 @@ import re
 from urllib.parse import parse_qs, urlsplit
 
 from libsync import cover_search, intake_audio
+from libsync.durable import replacement_path
 from libsync.hub import Problem, _unique
 from libsync.intake_audio import MAX_IMAGE
 from libsync.staging import MAX_ZIP
@@ -36,6 +37,8 @@ def _dispatch(h, stage):
             file = stage.root / m[2] / name
             if m[1] == "replacement" and not row.get("replacement"):
                 raise Problem(404, "No replacement cover")
+            if m[1] == "replacement":
+                file = replacement_path(file.parent, row["replacement"])
             if not row.get("meta") or file.is_symlink() or not file.is_file():
                 raise Problem(404, "Preview unavailable")
             return h._send_blob(file, "audio/mpeg" if m[1] == "play" else "image/jpeg")
