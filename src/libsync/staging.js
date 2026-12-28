@@ -12,7 +12,7 @@ function stagingPanel(){
   const directories=new WeakMap(),covers=new WeakMap();
   const STORE='libsync.staging.filing',IDLE=$('stHint').textContent,DROP=$('stDropTitle').textContent;
   const AUDIO=/\.(zip|mp3|wav|wave|flac|aiff?|m4a|aac|ogg|opus|alac)$/i;
-  const KEEP=new Set(['base','sent','theirs','fault','retry','epoch','found']);
+  const {fold,alike,canon,snap,dirty,reconcile}=stagingModel();
   const labels={artist:'Artist',title:'Title',year:'Year',album:'Album',albumArtist:'Album artist',genre:'Genre',
     label:'Label',trackNumber:'Track #',disc:'Disc',isrc:'ISRC',mix:'Mix',remixer:'Remixer',composer:'Composer',
     labels:'Libsync tags',rating:'Rating (0–5)',comments:'Rekordbox comments'};
@@ -20,21 +20,15 @@ function stagingPanel(){
   const parts={name:'Filename',playlists:'Playlists',spotify:'Spotify match',art:'Cover',deleteSource:'Source removal',allowDuplicate:'Second copy'};
   const join=p=>p.join(' / '), text=(t,c='sub')=>node('p',c,t), heading=t=>node('h3','',t);
   const norm=t=>(t||'').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
-  const fold=t=>(t||'').normalize('NFC').toLowerCase();
   const option=(label,value)=>new Option(label,value);
   const identity=r=>({id:r.id,version:r.version});
   const plural=(n,one,many=one+'s')=>n+' '+(n===1?one:many);
-  const alike=(a,b)=>a.length===b.length&&a.every((part,i)=>fold(part)===fold(b[i])), holds=(list,p)=>list.some(x=>alike(x,p));
-  const canon=v=>JSON.stringify(v,(k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?
-    Object.fromEntries(Object.entries(x).sort(([a],[b])=>a<b?-1:a>b?1:0)):x);
-  // An emptied field and a missing one are the same draft.
-  const snap=d=>canon({...d,fields:Object.fromEntries(Object.entries(d.fields).filter(([,v])=>v!==''))});
+  const holds=(list,p)=>list.some(x=>alike(x,p));
   let data={items:[]},index=new Map(),sp,tab='Inbox',currentId,busy=false,review,timer,peek,saver,lib,player,sending=null,anchor=-1,down=false;
   let advise=()=>{},regroup=()=>{};
   const byId=id=>index.get(id), current=()=>index.get(currentId), picks=()=>picked[tab];
   const inTab=(r,name=tab)=>tabs[name].includes(r.state);
   const eligible=r=>r.state==='review'||r.state==='admitted';
-  const dirty=r=>r.state==='review'&&!!r.draft&&snap(r.draft)!==r.base;
   const named=r=>r.draft?.fields.title||r.name;
   const native=r=>{const d=r.devices||[];return d.some(x=>x.ready)?'Signed off':d.some(x=>x.current)?'Verified':d.length?'Recheck':'Not imported';};
   const hubLabels=r=>catalog?.tracks[r.uid]?.tags.labels||'';
@@ -285,37 +279,12 @@ function stagingPanel(){
   }
 
   function sig(r){
-    return r?canon([r.id,r.state,r.error,r.name,r.spotifyHint,r.hasArt,r.replacement,r.duplicate,r.uid,r.prep,r.memberships,r.devices,
+    return r?canon([r.id,r.state,r.error,r.name,r.recovery,r.spotifyHint,r.hasArt,r.replacement,r.duplicate,r.uid,r.prep,r.memberships,r.devices,
       r.epoch,!!r.theirs,data.active,data.offered]):'';
   }
   function adopt(latest){
-    const old=index,was=currentId,before=sig(current()),fresh=[],lost=[];
-    const items=latest.items.map(f=>{
-      const r=old.get(f.id);
-      if(!r){if(f.draft)f.base=snap(f.draft);fresh.push(f);return f;}
-      if(f.version<r.version)return r;
-      const mine=r.draft,own=mine&&snap(mine),edited=!!mine&&r.base!==undefined&&own!==r.base;
-      for(const k of Object.keys(r))if(!(k in f)&&!KEEP.has(k))delete r[k];
-      Object.assign(r,f);
-      if(!f.draft)return r;
-      const theirs=snap(f.draft);
-      if(!edited||!['review','dismissed'].includes(f.state)){
-        if(edited)lost.push(f.name);
-        if(mine&&own===theirs)r.draft=mine;else r.epoch=(r.epoch||0)+1;
-        r.base=theirs;
-        delete r.theirs;delete r.sent;delete r.fault;delete r.retry;
-      }else{
-        r.draft=mine;
-        if(theirs===own||theirs===r.sent||theirs===r.base){
-          r.base=theirs;
-          if(r.theirs){delete r.theirs;r.epoch=(r.epoch||0)+1;}
-        }else{
-          if(!r.theirs||snap(r.theirs)!==theirs)r.epoch=(r.epoch||0)+1;
-          r.theirs=f.draft;
-        }
-      }
-      return r;
-    });
+    const was=currentId,before=sig(current());
+    const {items,fresh,lost}=reconcile(index,latest.items);
     data={...latest,items};
     index=new Map(items.map(r=>[r.id,r]));
     for(const [name,set] of Object.entries(picked)){

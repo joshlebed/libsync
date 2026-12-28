@@ -18,6 +18,7 @@ def bundle(soulseek=False):
         "studio",
         "spotify",
         "soulseek",
+        "staging_model",
         "staging",
         "autofill",
     ):
@@ -25,6 +26,8 @@ def bundle(soulseek=False):
             ("js", "script", f'<script src="/{name}.js"></script>'),
             ("css", "style", f'<link rel="stylesheet" href="/{name}.css">'),
         ):
+            if name == "staging_model" and suffix == "css":
+                continue
             asset = (root / f"{name}.{suffix}").read_text()
             if page.count(marker) != 1 or f"</{tag}>" in asset:
                 raise ValueError("Invalid UI release")

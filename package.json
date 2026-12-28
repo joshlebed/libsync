@@ -1,0 +1,11 @@
+{
+  "name": "libsync-ui-checks",
+  "private": true,
+  "scripts": {
+    "check": "tsc --allowJs --checkJs --noEmit --strict --target ES2022 src/libsync/staging_model.js && prettier --check src/libsync/staging_model.js tests/ui/*.test.cjs && node --test tests/ui/*.test.cjs"
+  },
+  "devDependencies": {
+    "prettier": "3.6.2",
+    "typescript": "5.9.3"
+  }
+}
