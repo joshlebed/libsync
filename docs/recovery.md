@@ -48,7 +48,11 @@ Sidebar counts, waiting work, selected edits and suggestions have separate queri
    tests.
 
 The first two migrations validate the existing tables and add a schema ledger
-and an arrival index. The previous reader accepts these additions. A failed
+and an arrival index. Migration 3 adds the plan and baseline tables.
+Keep these tables with the prep history, including device and player
+checks. The version 2 binary refuses a version 3 ledger. For a code
+rollback retain the migration and protected derivative fields in the
+reverted build. Never delete ledger entries to force a downgrade. A failed
 transaction rolls back the changes. If a migration rejects a version, checksum
 or table shape, keep writers stopped and inspect a restored copy. For a code
 rollback use a reviewed revert and the normal deploy process. Retain additive
@@ -64,7 +68,8 @@ the failed candidate and start over. Never force a hub ID to match.
 A successful restore leaves a `portable-recovery` marker. The loopback hub
 supports read-only inspection. The hosted gateway and worker refuse to start.
 A catalog entry can survive without a receipt. An archive cannot reconstruct
-a draft, source-removal consent, owner, native verification or login.
+a draft, source-removal consent, owner, native verification, player tests,
+review plans, field baselines or login.
 Prefer a matched full restore. Do not activate a portable candidate until
 a separate reviewed recovery has reconciled all of those gaps.
 
@@ -72,7 +77,7 @@ a separate reviewed recovery has reconciled all of those gaps.
 
 The hub and Mac clients use the existing snapshot format. Older helpers
 can read and sync ordinary edits. Upgrade for explicit historical restore,
-recovered checkpoint handling and partial cleanup review. A running launcher
+recovered checkpoint handling, reconciliation, resumable imports and USB checks. A running launcher
 keeps its loaded code until restarted.
 
 Build from the exact deployed commit in a clean checkout. Use a new output

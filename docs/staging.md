@@ -123,7 +123,8 @@ Approval is limited to 100 tracks per batch.
    **Prepare on this Mac** if no Mac owns prep. Back up your native
    library with its analysis before changing it.
 2. Export a fresh collection XML in Rekordbox. Choose it on the local
-   page. The full XML stays private on this Mac. The next step appears
+   page. Select **Also scan files** to refresh [Library State](library-state.md)
+   from this same inspection. The full XML stays private on this Mac. The next step appears
    under the active Mac. Check the reported
    additions, missing entries, changed fields and playlist changes.
 3. Select approved tracks and **Preview import**. Review every local
@@ -138,8 +139,12 @@ Approval is limited to 100 tracks per batch.
    Alternatively import each numbered M3U8 as a temporary playlist and
    add its tracks to the destination shown in the manifest. Verify existing
    memberships. Extra native memberships are flagged for manual review.
-   While the helper runs, **Show in Finder** reopens the last batch
-   after a page refresh. A batch with additions requires another XML
+   **Show in Finder** reopens the last valid batch after a restart. The
+   helper checks the manifest and package files. After an interruption,
+   finish pending sync in the Sync desk. Use **Finish building package** if
+   the same selection is still current and already synced. This step never
+   imports into Rekordbox. If the package or context changed, inspect a
+   fresh export and preview again. A batch with additions requires another XML
    inspection before the next preview. Never import the batch twice.
 5. Export a new collection XML **from Rekordbox**. Inspect it and
    **Publish verified matches**. Review any conflicts independently.
@@ -193,6 +198,38 @@ published evidence until you publish again. Handoff and cleanup require
 a current catalog revision and a matching export.
 Review D–H hot cues for players that expose only A–C. A signed-off
 track still needs a real USB export and a test on each target player.
+
+## Preview a set and record hardware checks
+
+Use **Rekordbox prep → Inspect a fresh collection export** with beatgrid
+information enabled. Select a playlist and **Preview USB playlist**.
+This checks the local catalog files and shows native order, including
+repeated entries. The staging playlist is excluded. Tracks outside
+managed paths, missing grids, missing or changed files and tracks without
+current sign-off deserve inspection. The original import has no Staging
+sign-off history. A warning there can mean missing evidence. Check
+native-only details and USB-only changes directly in Rekordbox.
+
+1. On the active Mac, file the arrival, publish a matching export and
+   sign off. In **Offline and USB checks**, record actual offline playback
+   after reconnecting. The helper checks the local file and recovery copy.
+2. Use Rekordbox Export mode on spare media. Check the Device Library and
+   eject safely. Record the USB and set name on each tested track. A new
+   export starts a new pair of player checks. The hub stores the revision
+   and date with each result.
+3. Play that USB on the CDJ-2000NXS and CDJ-3000. Check search and order,
+   waveform, artwork, seek, quantize, loops, memory cues and hot cues.
+   Record each successful check and the firmware on that player. A check
+   is a human confirmation. Libsync has no connection to either player.
+4. Edit a test cue on the spare USB. Use Update Collection in Rekordbox.
+   Inspect and publish the new XML. The helper offers **Confirm USB cue
+   return** when cues changed on the same native track with the same
+   metadata, playlists and grid after both tests. Confirm the change
+   actually came from that USB. Sign off and test the updated set again.
+
+The sender rechecks local bytes before offering handoff. The receiving
+Mac independently signs off and records its own tests. Neither a handoff
+nor a playlist preview certifies an export.
 
 ## Lossless cleanup and recovery
 

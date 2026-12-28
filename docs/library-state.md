@@ -63,6 +63,72 @@ difference. Preserve both values and inspect the sources before using
 Reload Tag, which can overwrite edits. A missing tempo map deserves a fresh
 export with beatgrid information enabled before handoff.
 
+## Reconcile a field
+
+Choose **Reconcile fields** on a managed MP3. The table compares each
+source to its own last confirmed value. Each decision belongs to one
+catalog UUID and field. Native IDs are meaningful only on the exporting
+Mac. The first comparison has no winner. A later one-sided edit or several
+matching edits can suggest a value. Different edits require a choice.
+A missing field can mean a possible removal. A stale scan, ambiguous path,
+changed native identity or missing required source needs investigation.
+An XML source that has never been inspected stays unknown and outside
+the decision. Its first inspection will require a new decision.
+
+Use **Unresolved fields** for differences still needing review. **Metadata
+differences** continues to show raw disagreements even if you confirmed
+that two spellings are intentional. **Competing edits** and **Changed since
+confirmation** also catch new edits after a decision, including an empty
+value that the original comparison would skip.
+
+| Target | What approval does | What to do next |
+| --- | --- | --- |
+| Keep values separately | Preserve different spellings or confirm an initial comparison | Check the values and confirm the baseline |
+| Update catalog | Write the chosen field as a versioned override | Sync each observed Mac and scan again |
+| Update catalog and working MP3 | Publish a verified ID3 derivative and the chosen catalog value | Review the server replacement in each Sync desk, then scan |
+| Check a manual Rekordbox edit | Record an intended native value | Edit in Rekordbox and inspect a new collection export on each observed XML source |
+| Update catalog and MP3, then check Rekordbox | Publish the hub changes and track the native step separately | Sync, review the native edit, then scan files and fresh XML |
+
+Choose a source button or type a value. An empty replacement clears an
+optional text field. Use 0 for an unrated track. The hub preserves explicit
+empty overrides, so an old imported value cannot silently come back.
+Only compatible 320 kbps MP3s can be rewritten. For a file edit first
+sync any existing changes, verify the recording and scan all participating
+Macs. A new MP3 retains its predecessor in history. Verification checks
+audio payload, unrelated frames and requested values. The original
+admission and separate cleanup confirmation still apply.
+
+Artwork hashes, playlist membership, positions and cue/grid fingerprints
+can be confirmed separately. Use Staging for artwork before admission and
+for filing approved arrivals. Use Rekordbox for native changes and
+intelligent playlist rules. An XML omission alone cannot verify clearing a
+native field. Libsync labels remain separate from comments and My Tag.
+
+## Approve and resume a batch
+
+1. **Add to batch** keeps the choice in this tab. Repeat across tracks.
+   Use **Review batch → Save preview** to persist up to 100 fields on
+   the hub. Review source values, targets and any clearing operations.
+2. **Approve this plan** rechecks the saved inputs, including device scans,
+   XML, prep generation, catalog revision and previous decisions. A changed
+   input requires a new preview. The hub publishes the revision and the
+   decision in one transaction. A retry of the same approval returns its
+   recorded outcome. A hub approval never operates a Mac or Rekordbox.
+3. **Saved plans** works after a restart or lost reply. Open the existing
+   plan before retrying. If the Sync desk shows an interrupted operation,
+   resume it there. Review each replacement. Preserve independent edits.
+   For XML steps use a fresh collection export with beatgrids. **Recheck
+   targets** saves partial progress. Every check re-reads the targets.
+4. **Confirm verified values** saves the per-source baseline once every
+   target matches. This is separate from publishing native prep. **Close
+   plan** abandons follow-up without a new baseline. Applied changes remain
+   in history. Use a new reviewed correction to change them.
+
+For example, when the catalog says 1999 and both MP3s say 2001, inspect
+the release first. If 2001 is right, update only the catalog. If each
+source intentionally describes a different edition, keep both values.
+Sync and inspect again before editing an independent native copy.
+
 ## Implementation contract
 
 - The client uses the sync lock and the ordinary inventory and merge
@@ -85,8 +151,8 @@ export with beatgrid information enabled before handoff.
   [recovery guide](recovery.md) for a full restore.
 - The report is a read model. An observation is a claim about one source
   at one instant. A discrepancy needs review. Resolving a conflict requires
-  a common baseline, explicit intent and verification of the target. The
-  current report supplies no such write operation.
+  a common baseline, explicit intent and verification of the target.
+  Only a reviewed plan can authorize a reconciliation write.
 
 See [assisted import](staging.md#assisted-import) for the separate workflow
 that publishes verified prep and coordinates handoff.

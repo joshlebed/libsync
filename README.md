@@ -21,7 +21,9 @@ Read [operations and recovery](docs/recovery.md) before a production upgrade.
 
 Use [Library State](docs/library-state.md) to inspect the original catalog
 and later arrivals across Macs. Compare local MP3s, ID3 fields, Rekordbox
-exports and prep receipts before deciding what to sync.
+exports and prep receipts. Review field changes in a saved batch and confirm
+each source after sync. The Mac helper also previews native playlists and
+records separate offline, USB export and player checks.
 
 ## Try the two-user sync lab
 
