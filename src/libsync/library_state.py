@@ -1,7 +1,10 @@
 """Derive differences from observations without changing any source of truth."""
 
 import json
+import re
+import unicodedata
 from collections import defaultdict
+from datetime import date
 
 from libsync import observation_store
 from libsync.exchange import XML_FIELDS, playlist_key
@@ -19,12 +22,34 @@ def _prep(tags, published):
     return None
 
 
+def _comparable(key, raw):
+    """Compare shared meaning, retaining source spellings for inspection."""
+    value = unicodedata.normalize("NFC", " ".join(raw.split()))
+    if key == "year":
+        if re.fullmatch(r"[0-9]{4}[-/][0-9]{2}([-/][0-9]{2})?", value):
+            date_text = value.replace("/", "-")
+            if len(date_text) == 7:
+                date_text += "-01"
+        elif re.fullmatch(r"[0-9]{8}", value):
+            date_text = value
+        else:
+            date_text = ""
+        if date_text:
+            try:
+                value = str(date.fromisoformat(date_text).year)
+            except ValueError:
+                pass  # Preserve malformed dates for review.
+    if key == "trackNumber" and re.fullmatch(r"[0-9]+(\s*/\s*[0-9]+)?", value):
+        value = value.split("/")[0].strip().lstrip("0") or "0"
+    if key in ("year", "trackNumber", "rating") and value == "0":
+        return ""
+    return value
+
+
 def _values(fields):
     for key in FIELDS:
-        value = fields.get(key, "").strip()
-        if key == "year" and len(value) > 4 and value[4] in "-/":
-            value = value[:4]
-        if value and not (key in ("year", "trackNumber", "rating") and value == "0"):
+        value = _comparable(key, fields.get(key, ""))
+        if value:
             yield key, value
 
 

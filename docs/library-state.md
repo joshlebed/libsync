@@ -46,8 +46,10 @@ report cannot infer deletion, playlist renames, My Tag assignments or
 intelligent playlist rules. Match native IDs only within one device.
 Audio hashes and Spotify links can be shared by different track IDs.
 
-Metadata comparisons trim whitespace, reduce a full release date to its
-year and ignore placeholder zero years, track numbers and ratings. Empty
+Metadata comparisons normalize Unicode and spacing, compare a valid release
+date by year and compare the numeric part of a track number before any
+album total. For example, 01/12 and 1 agree. The table keeps the source
+values. Comparisons ignore placeholder zero years, track numbers and ratings. Empty
 or unsupported fields show a dash. They cannot prove a removal. The
 artwork comparison uses the embedded front cover when available, otherwise
 the first embedded picture. It compares observed files on the Macs.
