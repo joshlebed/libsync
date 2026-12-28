@@ -94,6 +94,7 @@ def main():
         suite(
             root,
             "webkit",
+            "tests/integration/test_catalog.py::test_command_palette_and_saved_history",
             "tests/integration/test_observation.py::test_browser_scan_and_hosted_state",
             "tests/integration/test_observation.py::test_saved_review_browser",
             "tests/integration/test_staging.py::test_browser_upload_and_approval",

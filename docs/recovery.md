@@ -49,10 +49,11 @@ Sidebar counts, waiting work, selected edits and suggestions have separate queri
 
 The first two migrations validate the existing tables and add a schema ledger
 and an arrival index. Migration 3 adds the plan and baseline tables.
-Keep these tables with the prep history, including device and player
-checks. The version 2 binary refuses a version 3 ledger. For a code
-rollback retain the migration and protected derivative fields in the
-reverted build. Never delete ledger entries to force a downgrade. A failed
+Migration 4 adds the saved command journal. Preserve `libsync_commands`
+with the revisions, prep history and review tables in full restores.
+Verify the Undo and Redo choices in History against the captured hub.
+Older binaries refuse a newer ledger. For a code rollback retain all four
+migrations and the protected derivative fields in the reverted build. Never delete ledger entries to force a downgrade. A failed
 transaction rolls back the changes. If a migration rejects a version, checksum
 or table shape, keep writers stopped and inspect a restored copy. For a code
 rollback use a reviewed revert and the normal deploy process. Retain additive
@@ -69,7 +70,7 @@ A successful restore leaves a `portable-recovery` marker. The loopback hub
 supports read-only inspection. The hosted gateway and worker refuse to start.
 A catalog entry can survive without a receipt. An archive cannot reconstruct
 a draft, source-removal consent, owner, native verification, player tests,
-review plans, field baselines or login.
+review plans, field baselines, command journal or login.
 Prefer a matched full restore. Do not activate a portable candidate until
 a separate reviewed recovery has reconciled all of those gaps.
 

@@ -484,11 +484,11 @@ def test_migration_is_transactional_and_repeatable(stage, monkeypatch):
         assert restored.row(pick["id"]) == before
         assert restored.hub.state()["revision"] == 0
     with h.write() as db:
-        db.execute("INSERT INTO libsync_schema VALUES (4,'unknown')")
+        db.execute("INSERT INTO libsync_schema VALUES (5,'unknown')")
     with pytest.raises(ValueError, match="version"):
         reopen(stage)
     with h.write() as db:
-        db.execute("DELETE FROM libsync_schema WHERE version=4")
+        db.execute("DELETE FROM libsync_schema WHERE version=5")
         db.execute("UPDATE libsync_schema SET checksum='changed' WHERE version=2")
     with pytest.raises(ValueError, match="checksum"):
         reopen(stage)
@@ -624,10 +624,12 @@ def test_full_restore_preserves_raw_store_and_portable_v2_keeps_only_catalog(tmp
     import psycopg
     from test_staging import picture
 
+    from libsync import commands
     from libsync.audit import audit
+    from libsync.catalog import edit
     from libsync.hub import IMPORT_DEVICE
     from libsync.review_plans import dispatch
-    from libsync.schema import BASE, RECONCILIATION
+    from libsync.schema import BASE, COMMANDS, RECONCILIATION
     from libsync.spotify_cache import Spotify
 
     def raw(dsn):
@@ -635,7 +637,7 @@ def test_full_restore_preserves_raw_store_and_portable_v2_keeps_only_catalog(tmp
             db.execute("SET TRANSACTION READ ONLY")
             return {
                 name: sorted(db.execute(f"SELECT * FROM {name}").fetchall())
-                for name in (*BASE, *RECONCILIATION, "libsync_schema")
+                for name in (*BASE, *RECONCILIATION, *COMMANDS, "libsync_schema")
             }
 
     def files(root):
@@ -676,6 +678,8 @@ def test_full_restore_preserves_raw_store_and_portable_v2_keeps_only_catalog(tmp
         plan = dispatch(h, dict(action="preview", choices=[selection]))
         dispatch(h, dict(action="approve", id=plan["id"], digest=plan["digest"]))
         assert dispatch(h, dict(action="verify", id=plan["id"]))["status"] == "verified"
+        edit(h, dict(revision=h.state()["revision"], ids=[uid], changes={"genre": "Test"}))
+        assert commands.history(h)[0]["commands"]["undo"]["title"] == "Edit tags"
         with archive.open("wb") as f:
             h.backup(f)
         status = s.status()
@@ -702,6 +706,7 @@ def test_full_restore_preserves_raw_store_and_portable_v2_keeps_only_catalog(tmp
         assert raw(dsn) == snapshot and files(tmp_path / "full") == before
         restored = Hub(tmp_path / "full", dsn)
         assert Staging(restored).status() == status and raw(dsn) == snapshot
+        assert commands.history(restored)[0]["commands"]["undo"]["title"] == "Edit tags"
         with restored.snapshot() as db:
             assert not audit(db, restored.root, deep=True)["issues"]
     target = Hub(tmp_path / "portable")

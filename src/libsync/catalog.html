@@ -103,6 +103,7 @@ textarea { resize:vertical }
 
 }
 </style>
+<link rel="stylesheet" href="/commands.css">
 <link rel="stylesheet" href="/tree.css">
 <link rel="stylesheet" href="/filters.css">
 <link rel="stylesheet" href="/table.css">
@@ -120,6 +121,7 @@ textarea { resize:vertical }
   <button id="syncDesk" title="Review laptop changes" hidden>Sync</button>
   <button id="intakeMobile" hidden>Staging</button>
   <button id="spMobile" hidden>Spotify</button>
+  <button id="commands" title="Commands (⌘ or Ctrl + Shift + K)" aria-label="Commands"><span aria-hidden="true">⌘</span><span class="commandLabel"> Commands</span></button>
   <button id="history">History</button><button id="help" aria-label="Keyboard shortcuts">?</button>
 </header>
 <div id="notice" hidden><span id="message" role="status"></span><button id="closeNotice" aria-label="Dismiss notification">×</button></div>
@@ -254,9 +256,26 @@ textarea { resize:vertical }
     <div class="line"><button type="button" id="cancel">Cancel</button><button class="primary" id="save">Save tags</button></div>
   </form>
 </dialog>
+<dialog id="commandPanel" aria-labelledby="commandTitle">
+  <div class="commandBar"><h2 id="commandTitle">Commands</h2><button id="closeCommands">Close</button></div>
+  <input type="search" id="commandSearch" aria-label="Search commands" placeholder="Search actions and shortcuts…" autocomplete="off">
+  <div id="commandList" aria-label="Available commands"></div>
+</dialog>
+<dialog id="reverse" aria-labelledby="reverseTitle">
+  <h2 id="reverseTitle"></h2>
+  <p id="reverseDetails"></p>
+  <div id="reverseFields" tabindex="0"></div>
+  <p class="sub">This creates a new catalog revision on the hub. Local files and Rekordbox stay unchanged.</p>
+  <p role="alert" class="error" id="reverseError"></p>
+  <div class="line"><button id="reverseCancel">Cancel</button><button class="primary" id="reverseConfirm">Confirm</button></div>
+</dialog>
 <dialog id="log" aria-labelledby="logTitle">
-  <h2 id="logTitle">Version history</h2><div id="entries"></div>
-  <div class="line"><button>Close</button></div>
+  <div class="commandBar"><h2 id="logTitle">Version history</h2><button id="closeHistory">Close</button></div>
+  <div id="historyActions">
+    <button id="savedUndo">Undo</button><button id="savedRedo">Redo</button>
+  </div>
+  <p class="sub" id="historyHint"></p>
+  <div id="entries"></div>
 </dialog>
 <dialog id="keys" aria-labelledby="keyTitle">
   <h2 id="keyTitle">Keyboard shortcuts</h2>
@@ -267,7 +286,8 @@ textarea { resize:vertical }
   <p><kbd>Space</kbd> Pause or resume · <kbd>Enter</kbd> Play focused &nbsp; <kbd>X</kbd> Toggle selection</p>
   <p><kbd>⌘ / Ctrl</kbd> + <kbd>A</kbd> Select filtered &nbsp; <kbd>Esc</kbd> Clear</p>
   <p><kbd>B</kbd> Tagging panel · <kbd>G</kbd> Find tag · <kbd>0–5</kbd> Rate · <kbd>Shift + 1–9</kbd> Toggle pinned tag</p>
-  <p><kbd>⌘ / Ctrl Z</kbd> Undo draft · Add Shift to redo · <kbd>⌘ / Ctrl Enter</kbd> Review</p>
+  <p><kbd>⌘ / Ctrl Shift K</kbd> Commands · <kbd>⌘ / Ctrl Enter</kbd> Review tagging draft</p>
+  <p><kbd>⌘ / Ctrl Z</kbd> Undo · Add Shift to redo. Drafts take priority. Saved changes open a preview.</p>
   <p><kbd>E</kbd> Edit marked tracks or cursor · <kbd>T</kbd> Find tags</p>
   <p><kbd>⌘ / Ctrl C</kbd> Copy artist and title · <kbd>Shift + click</kbd> Select range</p>
   <p><kbd>Home / End</kbd> First or last · <kbd>PgUp / PgDn</kbd> Jump by a page</p>
@@ -401,6 +421,10 @@ textarea { resize:vertical }
 <script src="/staging.js"></script>
 <script src="/soulseek.js"></script>
 <script src="/spotify.js"></script>
+<script src="/tinykeys.js"></script>
+<script src="/registry.js"></script>
+<script src="/commands.js"></script>
+<script src="/history.js"></script>
 <script src="/tree.js"></script>
 <script src="/filters.js"></script>
 <script src="/table.js"></script>
@@ -507,14 +531,10 @@ function position() {
   $('length').textContent=clockTime(duration||catalog?.tracks[playerId]?.tags.duration)||'0:00';
   $('seek').setAttribute('aria-valuetext',$('elapsed').textContent+' of '+$('length').textContent);
 }
-$('now').onclick=()=>reveal();
 $('seek').onpointermove=e=>{
   const rect=e.currentTarget.getBoundingClientRect();
   if(Number.isFinite(audio.duration))e.currentTarget.title=clockTime(audio.duration*(e.clientX-rect.left)/rect.width);
 };
-$('prev').onclick=()=>stepTrack(-1);
-$('next').onclick=()=>stepTrack(1);
-$('play').onclick=()=>listen(playerId||visible[current]);
 $('seek').oninput=()=>{audio.currentTime=+$('seek').value;position();};
 $('mute').onclick=()=>{audio.muted=!audio.muted;};
 $('volume').oninput=()=>{audio.muted=false;audio.volume=+$('volume').value;};
@@ -718,9 +738,6 @@ function openEdit(review) {
   editor.showModal();
   if (!review) tagSearch.focus(); else $('cancel').focus();
 }
-$('edit').onclick = () => openEdit();
-$('dismiss').onclick = () => openEdit('dismissed');
-$('approve').onclick = () => openEdit('approved');
 $('cancel').onclick = () => editor.close();
 editor.oncancel = e => { if ($('save').disabled) e.preventDefault(); };
 editor.onkeydown = e => {
@@ -762,29 +779,14 @@ form.onsubmit = async e => {
   finally { $('save').disabled = $('cancel').disabled = false; }
 };
 $('syncDesk').onclick=()=>window.open('http://127.0.0.1:8789/','_blank','noopener,noreferrer');
-$('help').onclick = () => $('keys').showModal();
-for (const id of ['keys','log']) $(id).querySelector('button').onclick = () => $(id).close();
-$('history').onclick = async () => {
-  $('entries').textContent = 'Loading…';
-  $('log').showModal();
-  try {
-    const entries = await request(central&&catalog?.offline?helperOrigin+'/saved-history':'/history');
-    $('entries').replaceChildren();
-    for (const entry of entries) {
-      const line = node('p','',entry.summary);
-      line.append(node('small','','Revision '+entry.revision+' · '+new Date(entry.at).toLocaleString()));
-      $('entries').append(line);
-    }
-  } catch (error) { $('entries').textContent = error.message; }
-};
+$('keys').querySelector('button').onclick=()=>$('keys').close();
 const studio=taggingStudio();
 const soulseek=central&&document.documentElement.hasAttribute('data-soulseek')?soulseekPanel():null;
 if(central){
   spotifyPanel();stagingPanel();
   $('libraryState').hidden=$('trackState').hidden=false;
-  $('libraryState').onclick=()=>window.open('/library-state','_blank','noopener,noreferrer');
-  $('trackState').onclick=()=>window.open('/library-state#'+(visible[current]||''),'_blank','noopener,noreferrer');
 }
+const catalogActions=catalogCommands(studio);
 startLibrary();
 </script>
 </html>

@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from uuid import UUID, uuid4
 
+from libsync import commands
 from libsync import intake_audio as audio
 from libsync.drafts import CLEANUP, MAX_BATCH, approved_fields, encode, filename, validate_draft
 from libsync.durable import publish, replacement_path
@@ -846,7 +847,7 @@ class Staging:
                 return dict(token=key, changes=changes, revision=revision)
             if changes != approve:
                 raise Problem(409, "Filing changed. Preview again.")
-            result = self.hub.commit({**state, "device": "libsync filing"})
+            result = commands.record(self.hub, state, "filing")
             return {"revision": result["revision"]}
 
     def file_batch(self, token):

@@ -1,0 +1,27 @@
+#commandPanel,#reverse,#log { width:min(560px,94vw); max-height:88dvh; padding:18px }
+.commandBar,#historyActions { display:flex; gap:8px; align-items:center; flex-wrap:wrap }
+.commandBar h2 { margin-right:auto }
+#historyActions { margin-top:16px }
+#commandSearch { margin:14px 0 8px; padding:10px 12px }
+#commandList,#reverseFields,#entries { max-height:49dvh; overflow:auto; overscroll-behavior:contain }
+#commandList button { width:100%; display:flex; justify-content:space-between; align-items:center; gap:8px; text-align:left; white-space:normal; border:0; background:none; padding:9px 10px }
+#commandList button:is(:hover,:focus-visible) { background:var(--active); color:var(--accent); outline-offset:-2px }
+#commandList kbd { white-space:nowrap; margin-left:auto }
+#reverseFields { margin:12px 0; border-block:1px solid var(--line); max-height:42dvh }
+#reverseFields article { padding:12px 0; overflow-wrap:anywhere }
+#reverseFields article+article { border-top:1px solid var(--line) }
+.changeRow { display:grid; grid-template-columns:85px minmax(0,1fr) 18px minmax(0,1fr); gap:8px; margin-top:6px; white-space:pre-wrap }
+.nextValue { color:var(--mint) }
+.changeArrow { color:var(--dim) }
+#reverseError:empty { display:none }
+#commands span:first-child { color:var(--accent) }
+@media(max-width:1110px) {
+  #commands .commandLabel { display:none }
+}
+@media(max-width:650px) {
+  #commands { padding:5px 8px }
+  #search { min-width:54px }
+  .changeRow { grid-template-columns:minmax(0,1fr) 18px minmax(0,1fr) }
+  .changeRow small { grid-column:1 / -1 }
+  #commandPanel,#reverse,#log { padding:13px }
+}

@@ -9,7 +9,7 @@ off preparation to another computer.
 
 The [private hub](docs/catalog.md) adds a PostgreSQL catalog, playback,
 a private web interface, manual review, bulk tags, read-only Spotify playlist
-comparison and explicit laptop sync. The optional [server-side Soulseek
+comparison and explicit laptop sync. Use [Commands and History](docs/catalog.md#run-a-catalog-command) to find actions and review saved undo or redo on either laptop. The optional [server-side Soulseek
 worker](docs/catalog.md#search-soulseek-from-the-library) lets either laptop
 search and review transfers. [Staging and Rekordbox prep](docs/staging.md)
 bring server downloads and your own files into one review queue.

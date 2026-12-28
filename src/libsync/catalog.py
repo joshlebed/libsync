@@ -13,7 +13,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
 
-from libsync import library_state, observation_store, review_plans, stage_routes
+from libsync import commands, library_state, observation_store, review_plans, stage_routes
 from libsync.autofill import AutoFill
 from libsync.cleanup import Cleanup
 from libsync.hub import Hub, Problem, _Handler, _unique
@@ -64,11 +64,13 @@ def edit_session(hub, revision, patches):
         ):
             raise ValueError
         state["tracks"][uid]["tags"].update(fields)
-    new = hub.commit({**state, "device": "libsync tagging"})
+    new = commands.record(hub, state, "tagging")
     return {"revision": new["revision"]}
 
 
 def edit(hub, payload):
+    if isinstance(payload, dict) and "direction" in payload:
+        return commands.reverse(hub, payload)
     if isinstance(payload, dict) and set(payload) == {"revision", "patches"}:
         return edit_session(hub, payload["revision"], payload["patches"])
     if not isinstance(payload, dict) or set(payload) != {"ids", "revision", "changes"}:
@@ -108,7 +110,7 @@ def edit(hub, payload):
         elif "comments" in updates:
             tags.setdefault("labels", labels(tags))
         tags.update(updates)
-    new = hub.commit({**state, "device": "libsync web"})
+    new = commands.record(hub, state, changes.get("review", "edit"))
     return {"revision": new["revision"], **({"labels": adjusted} if adjusted else {})}
 
 
@@ -244,7 +246,7 @@ class Catalog(_Handler):
                 self._json(library_state.dashboard(self.server.hub))
                 return True
             if self.path == "/history":
-                self._json(self.server.hub.history())
+                self._json(commands.history(self.server.hub))
                 return True
             if self.path == "/catalog":
                 _, _, data, zipped = self._index()

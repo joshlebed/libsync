@@ -18,6 +18,9 @@ RECONCILIATION = {
     "libsync_plans": "hub TEXT NOT NULL, id TEXT NOT NULL, status TEXT NOT NULL, created TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(hub,id)",
     "libsync_baselines": "hub TEXT NOT NULL, uid TEXT NOT NULL, field TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(hub,uid,field)",
 }
+COMMANDS = {
+    "libsync_commands": "hub TEXT NOT NULL, revision BIGINT NOT NULL, kind TEXT NOT NULL, target BIGINT NOT NULL, PRIMARY KEY(hub,revision)",
+}
 LEDGER = "version BIGINT PRIMARY KEY, checksum TEXT NOT NULL"
 
 
@@ -36,6 +39,7 @@ def migrations(pg):
             f"CREATE INDEX libsync_arrivals ON libsync_intake (hub, {field(pg, 'state')}, {field(pg, 'at')}, id)",
         ),
         tuple(f"CREATE TABLE IF NOT EXISTS {name} ({ddl})" for name, ddl in RECONCILIATION.items()),
+        tuple(f"CREATE TABLE IF NOT EXISTS {name} ({ddl})" for name, ddl in COMMANDS.items()),
     )
 
 
@@ -108,6 +112,9 @@ def migrate(db, pg):
                 else "INSERT INTO libsync_schema VALUES (?,?)",
                 (n, checksum),
             )
+        if n == 4:
+            for name, ddl in COMMANDS.items():
+                check_table(db, pg, name, ddl)
         if n == 3:
             for name, ddl in RECONCILIATION.items():
                 check_table(db, pg, name, ddl)

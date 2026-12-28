@@ -171,7 +171,9 @@ through refreshes when session storage is available. Review the updated
 destinations after a change on the other Mac. Approve or discard these
 edits before switching devices. The preview warns when a track would be
 left in no playlist. Approval changes catalog membership and
-labels without removing audio. Repeat the
+labels without removing audio. Use [History](catalog.md#undo-and-redo)
+in the catalog to review undo or redo of an approved filing. Admission
+of the audio itself remains separate. Repeat the
 assisted import and manually reconcile any native removals. The original
 playlist index is immutable. Approved membership changes live in versioned
 track records and follow the portable catalog backup.

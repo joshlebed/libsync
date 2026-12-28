@@ -527,3 +527,96 @@ def test_reuse_tag_set_rate_and_discard(library):
         expect(p.locator("#inspect")).to_be_disabled()
         assert hub.state()["revision"] == 2
         browser.close()
+
+
+@pytest.mark.skipif(os.getenv("LIBSYNC_BROWSER_TEST") != "1", reason="requires browser")
+@pytest.mark.parametrize("width", [1320, 390])
+def test_command_palette_and_saved_history(library, width):
+    from playwright.sync_api import expect, sync_playwright
+
+    hub, url, _ = library
+    errors = []
+    with sync_playwright() as pw:
+        browser = (
+            pw.webkit.launch()
+            if os.getenv("LIBSYNC_WEBKIT")
+            else pw.chromium.launch(channel=os.getenv("LIBSYNC_BROWSER_CHANNEL"))
+        )
+        p = browser.new_page(viewport={"width": width, "height": 820})
+        p.on("pageerror", lambda e: errors.append(str(e)))
+        p.set_default_timeout(4000)
+        p.goto(url)
+        press = p.keyboard.press
+        p.locator(".track").first.click()
+        press("Control+Shift+k")
+        expect(p.locator("#commandSearch")).to_be_focused()
+        p.locator("#commandSearch").fill("edit comments")
+        press("Enter")
+        expect(p.locator("#editor")).to_be_visible()
+        p.locator('[name="comments"]').fill("A new comment")
+        press("Control+Enter")
+        expect(p.locator("#editor")).to_be_hidden()
+        assert hub.state()["revision"] == 2
+        p.locator("#search").fill("look")
+        press("Control+z")
+        expect(p.locator("#log")).to_be_hidden()
+        p.locator("#search").fill("")
+        p.locator(".track").first.focus()
+        press("Control+z")
+        expect(p.locator("#reverseFields")).to_contain_text("A new comment")
+        expect(p.locator("#reverseCancel")).to_be_focused()
+        press("Escape")
+        assert hub.state()["revision"] == 2
+        p.reload()
+        p.locator("#history").click()
+        p.locator("#savedUndo").click()
+        p.locator("#reverseConfirm").click()
+        expect(p.locator("#reverse")).to_be_hidden()
+        assert hub.state()["tracks"] == hub.state(1)["tracks"]
+        p.locator(".track").first.focus()
+        press("Control+Shift+z")
+        expect(p.locator("#reverseConfirm")).to_have_text("Confirm redo")
+        p.locator("#reverseConfirm").click()
+        expect(p.locator("#reverse")).to_be_hidden()
+        assert hub.state()["tracks"] == hub.state(2)["tracks"]
+        p.locator(".track").first.focus()
+        press("b")
+        press("4")
+        press("Control+z")
+        expect(p.locator("#draftRedo")).to_be_enabled()
+        expect(p.locator("#log")).to_be_hidden()
+        press("Control+Shift+z")
+        expect(p.locator("#draftUndo")).to_be_enabled()
+        p.locator("#history").click()
+        expect(p.locator("#historyHint")).to_contain_text("tagging draft")
+        expect(p.locator("#savedUndo")).to_be_hidden()
+        assert hub.state()["revision"] == 4
+        p.locator("#closeHistory").click()
+        p.locator("#commands").click()
+        p.locator("#commandSearch").fill("tagging draft")
+        expect(p.locator("#commandList")).to_contain_text("Undo")
+        press("Escape")
+        assert not errors
+        browser.close()
+
+
+@pytest.mark.skipif(os.getenv("LIBSYNC_BROWSER_TEST") != "1", reason="requires browser")
+def test_command_rejects_stale_preview(library):
+    from playwright.sync_api import expect, sync_playwright
+
+    hub, url, _ = library
+    uid = next(iter(hub.state()["tracks"]))
+    catalog.edit(hub, dict(revision=1, ids=[uid], changes={"genre": "House"}))
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel=os.getenv("LIBSYNC_BROWSER_CHANNEL"))
+        p = browser.new_page()
+        p.goto(url)
+        p.locator(".track").first.focus()
+        p.keyboard.press("Meta+z")
+        expect(p.locator("#reverse")).to_be_visible()
+        catalog.edit(hub, dict(revision=2, ids=[uid], changes={"genre": "Dub"}))
+        p.locator("#reverseConfirm").click()
+        expect(p.locator("#reverseError")).to_contain_text("Library changed")
+        expect(p.locator("#reverseConfirm")).to_be_disabled()
+        assert hub.state()["tracks"][uid]["tags"]["genre"] == "Dub"
+        browser.close()

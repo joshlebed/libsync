@@ -202,6 +202,42 @@ these ports. Test recovery in a new directory and database per the
 original recovery kit and laptop recovery copies private.
 
 
+## Run a catalog command
+
+Choose **Commands** (the ⌘ button on a narrow screen) or press
+**Command+Shift+K**. Type part of a command name or shortcut. Press Enter
+for the first result, use the arrow keys to choose another, or Escape to
+close. Commands follow the active view, selection and connection. For
+example, select two tracks and search for *Edit tags and comments*.
+**Command+K** still finds playlists. Use Ctrl in place of Command on a PC.
+
+## Undo and redo
+
+In the catalog, use **Command+Z** and **Command+Shift+Z**. Text fields keep
+their native editing shortcuts. Open dialogs have their own controls.
+
+- Tagging drafts take priority while a draft or its undo/redo history is in
+  the tab. Draft undo is immediate and local. Save or discard pending edits
+  before reviewing saved changes. Use **History** to see saved changes
+  when a draft has already been undone.
+- For saved changes, open **History** or use a shortcut to preview the
+  affected filenames and before/after values. Check the original revision
+  and use **Confirm undo** or **Confirm redo**. Escape cancels. Each
+  confirmation appends a new revision. Both computers share the same
+  sequence of saved changes. A stale preview cannot apply. Reload and
+  review again if the other computer made a change.
+- The history covers direct metadata edits, saved tagging sessions, Review
+  queue approvals and dismissals, and approved playlist filing for arrivals.
+  A bulk change is one operation. A new edit clears redo. A no-op keeps it.
+- A catalog revision from any other writer starts a new history boundary.
+  This includes a sync that changes the catalog, a restore, admission of
+  new audio and applied Library State edits. Earlier revisions remain
+  visible. History begins with the first supported edit after upgrade.
+- Undo changes the hub catalog only. It cannot undo uploads, source cleanup,
+  MP3 rewrites, external provider actions, native imports or USB exports.
+  Review laptop sync and native differences separately. Offline snapshots
+  show revision summaries and cannot submit commands.
+
 ## Tag a crate
 
 Press **B** to open Tagging. With no marks, edits target the cursor. Mark

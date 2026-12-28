@@ -48,6 +48,26 @@ cp .env.example .env
 
 ### Development Workflow
 
+#### Catalog commands
+
+Add a catalog action in `src/libsync/commands.js`. Give it a stable ID, a
+label, an availability check and one handler. Use `registry.run(id)` for
+additional entry points. The menu and shortcuts use the same definition.
+Keep text inputs, modal dialogs and widget navigation local. The typed
+registry in `registry.js` uses tinykeys to match chords. To update it,
+pin the new version with npm, run `npm run vendor`, and commit the locked
+dependency and generated browser file together. The offline wheel includes
+the library and license. `npm run check` checks the copy and runs UI tests.
+
+For a reversible catalog edit, validate the request in its owning service
+and register the allowed fields in `src/libsync/commands.py`. Use
+`commands.record` to append the revision and journal row together. The
+journal identifies reviewed writes by revision. It never trusts a client
+device name. Undo checks the full expected catalog, validates the field
+boundary and recomputes the preview inside the hub writer transaction.
+Keep external effects and operations that also update other tables out
+of this journal. Add multi-client and recovery tests before expanding it.
+
 #### Running the Code
 
 During development, use uv to run the code:

@@ -364,19 +364,13 @@ function taggingStudio(){
     else $('discardDraft').textContent='Confirm discard';
   };
   $('returnDraft').onclick=()=>dialog.close();
-  $('inspect').onclick=review;
-  $('draftUndo').onclick=()=>historyStep(false);
-  $('draftRedo').onclick=()=>historyStep(true);
-  $('clearMarks').onclick=()=>{selectAll(false);move(current);};
   $('priorTarget').onclick=()=>jump(current-1);
   $('nextTarget').onclick=()=>jump(current+1);
-  toggle.onclick=()=>show(panel.hidden);
   $('hideStudio').onclick=()=>show(false);
   for(let n=0;n<=5;n++){
     const b=node('button','',n?'★':'×');
     b.title=n?'Rate '+n+' stars':'Clear rating';
     b.setAttribute('aria-label',b.title);
-    b.onclick=()=>rate(n);
     $('stars').append(b);
   }
   genre.oninput=()=>{$('setGenre').disabled=false;};
@@ -393,7 +387,7 @@ function taggingStudio(){
     find.focus();
   };
   find.onkeydown=e=>{
-    if(e.isComposing)return;
+    if(e.isComposing||e.ctrlKey||e.metaKey||e.altKey)return;
     const first=palette.querySelector('.applyTag');
     if(e.key==='ArrowDown'){e.preventDefault();first?.focus();}
     if(e.key==='Enter'){
@@ -417,28 +411,16 @@ function taggingStudio(){
       (list[next]||find).focus();
     }
   });
-  function keyboard(e){
-    if(!catalog||catalog.offline||e.target.closest('#lists'))return false;
-    if(!panel.hidden&&(e.metaKey||e.ctrlKey)&&e.key==='Enter'&&e.target===find){
-      e.preventDefault();review();return true;
-    }
-    if(e.target.matches('input:not([type=checkbox]),select,textarea'))return false;
-    const key=e.key.toLowerCase(), cmd=e.metaKey||e.ctrlKey;
-    if(key==='b'&&!cmd&&!e.altKey&&!e.repeat)show(panel.hidden);
-    else if(panel.hidden)return false;
-    else if(cmd&&key==='z')historyStep(e.shiftKey);
-    else if(cmd&&key==='enter')review();
-    else if(cmd||e.altKey)return false;
-    else if(!e.repeat&&e.shiftKey&&/^Digit[1-9]$/.test(e.code)){
-      const k=pins[Number(e.code.slice(-1))-1];
-      if(k)applyTag(k);
-    }else if(!e.repeat&&/^[0-5]$/.test(key))rate(key);
-    else if(key==='g'){find.focus();find.select();}
-    else return false;
-    e.preventDefault();return true;
-  }
   window.addEventListener('beforeunload',e=>{
     if(changes.size){e.preventDefault();e.returnValue=true;}
   });
-  return {load,index,refresh,keyboard,review,close:()=>show(false),pending:()=>changes.size};
+  return {
+    load,index,refresh,review,rate,historyStep,
+    close:()=>show(false),toggle:()=>show(panel.hidden),hidden:()=>panel.hidden,
+    find:()=>{find.focus();find.select();},
+    pending:()=>changes.size,
+    hasHistory:()=>!!(changes.size||undo.length||redo.length),
+    canStep:forward=>!!(forward?redo:undo).length,
+    hasPin:i=>!!pins[i-1],pin:i=>applyTag(pins[i-1])
+  };
 }

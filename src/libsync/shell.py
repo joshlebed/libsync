@@ -12,6 +12,10 @@ def bundle(soulseek=False):
     if soulseek:
         page = page.replace('<html lang="en">', '<html lang="en" data-soulseek>')
     for name in (
+        "tinykeys",
+        "registry",
+        "commands",
+        "history",
         "tree",
         "filters",
         "table",
@@ -26,7 +30,7 @@ def bundle(soulseek=False):
             ("js", "script", f'<script src="/{name}.js"></script>'),
             ("css", "style", f'<link rel="stylesheet" href="/{name}.css">'),
         ):
-            if name == "staging_model" and suffix == "css":
+            if name in ("staging_model", "tinykeys", "registry", "history") and suffix == "css":
                 continue
             asset = (root / f"{name}.{suffix}").read_text()
             if page.count(marker) != 1 or f"</{tag}>" in asset:
