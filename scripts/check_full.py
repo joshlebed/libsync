@@ -28,6 +28,7 @@ def suite(tmp, name, *tests, **env):
     if name == "full":
         for required in (
             "test_pg_browser_roundtrip",
+            "test_full_restore_preserves_raw_store_and_portable_v2_keeps_only_catalog",
             "test_browser_upload_and_approval",
             "test_assisted_browser_roundtrip",
         ):

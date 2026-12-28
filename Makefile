@@ -26,6 +26,7 @@ check-full: check-style ## All suites on the disposable PostgreSQL cluster and b
 check-style:
 	.venv/bin/ruff check src tests
 	.venv/bin/ruff format --check src tests
+	.venv/bin/mypy --strict --follow-imports=silent src/libsync/records.py src/libsync/durable.py
 
 check: check-style ## Check code and run offline tests in an installed checkout
 	.venv/bin/pytest -q

@@ -17,9 +17,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from uuid import UUID, uuid4
 
+from libsync.durable import publish
 from libsync.exchange import library_index
 from libsync.library import AUDIO
 from libsync.media import byte_range, chunks, metadata
+from libsync.records import owned
+from libsync.schema import migrate
 
 DIGEST = re.compile("[0-9a-f]{64}")
 MAX_COMMIT = 64 * 1024 * 1024
@@ -206,10 +209,9 @@ class Hub:
             raise ValueError("Use a dedicated hub directory")
         self.blobs.mkdir(mode=0o700, exist_ok=True)
         with self._db() as db:
-            db.execute("""CREATE TABLE IF NOT EXISTS libsync_revisions (
-                revision BIGINT PRIMARY KEY, hub TEXT NOT NULL, at TEXT NOT NULL,
-                device TEXT NOT NULL, summary TEXT NOT NULL, tracks TEXT NOT NULL)""")
-            self._lock(db)
+            migrate(db, bool(self.dsn))
+            if self.dsn:
+                self._lock(db)
             row = db.execute("SELECT hub FROM libsync_revisions WHERE revision=0").fetchone()
             if row is None:
                 if marker.exists():
@@ -237,6 +239,19 @@ class Hub:
                 yield conn
         finally:
             conn.close()
+
+    @contextmanager
+    def snapshot(self):
+        with self._db() as db:
+            db.execute(
+                "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"
+                if self.dsn
+                else "BEGIN"
+            )
+            yield db
+
+    def sql(self, db, statement, *args):
+        return db.execute(statement.replace("?", "%s") if self.dsn else statement, args)
 
     def _lock(self, db):
         # Acquire a writer lock before reading the current revision, across processes.
@@ -285,7 +300,16 @@ class Hub:
             raise Problem(404, "Blob unavailable")
         return file
 
+    def require_writable(self):
+        marker = self.root / "portable-recovery"
+        if marker.exists() or marker.is_symlink():
+            raise Problem(
+                409,
+                "Read-only portable recovery. Reconcile intake and native prep before activation.",
+            )
+
     def upload(self, digest, stream, size):
+        self.require_writable()
         if not DIGEST.fullmatch(digest) or size <= 0:
             raise ValueError("Expected nonempty audio")
         hashed = hashlib.sha256()
@@ -316,6 +340,7 @@ class Hub:
     @contextmanager
     def write(self):
         """Serialize a logical write before any reads that decide its outcome."""
+        self.require_writable()
         with self._db() as db:
             self._lock(db)
             yield db
@@ -323,6 +348,42 @@ class Hub:
     def commit(self, payload, *, import_catalog=None):
         with self.write() as db:
             return self.append_revision(db, payload, import_catalog=import_catalog)
+
+    def sync(self, payload):
+        """Laptop snapshots are untrusted, even when the device mimics a hub operation."""
+        if not isinstance(payload, dict):
+            raise ValueError("Invalid sync request")
+        restore = payload.pop("restore", None)
+        with self.write() as db:
+            current = self._state(db)
+            tracks = payload.get("tracks")
+            _validate(tracks)
+            old = current["tracks"]
+            if restore is not None:
+                if not isinstance(restore, dict) or type(restore.get("revision")) is not int:
+                    raise ValueError("Invalid restore request")
+                historical = self._state(db, restore["revision"])["tracks"]
+                uid = restore.get("track")
+                if uid is not None:
+                    if not isinstance(uid, str) or uid not in historical:
+                        raise ValueError("Unknown historical track")
+                    historical = {**old, uid: historical[uid]}
+                if tracks != historical:
+                    raise Problem(409, "Restore differs from server history. Refresh and retry.")
+            elif any(owned(t) != owned(old.get(k)) for k, t in tracks.items()):
+                raise Problem(
+                    409,
+                    "Protected track fields changed. Review pending tags or use Restore with an updated helper.",
+                )
+            if old.keys() - tracks.keys():
+                from libsync.prep import Prep
+
+                published = Prep(self)._latest(db)["published"]
+                stranded = (old.keys() - tracks.keys()) & published.keys()
+                if stranded:
+                    names = ", ".join(old[k]["name"] for k in sorted(stranded)[:5])
+                    raise Problem(409, "Keep tracks with published Rekordbox prep. Review " + names)
+            return self.append_revision(db, payload)
 
     def append_revision(self, db, payload, *, import_catalog=None):
         """Caller owns the write transaction, including dependent receipt changes."""
@@ -412,7 +473,13 @@ class Hub:
         """Offline only. Verify every historical blob before publishing any imported state."""
         with self._db() as db:
             self._lock(db)
-            if self._state(db)["revision"] != 0:
+            from libsync.schema import BASE
+
+            if self._state(db)["revision"] != 0 or any(
+                db.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone()
+                for table in BASE
+                if table != "libsync_revisions"
+            ):
                 raise ValueError("Restore requires an empty catalog")
             verified = set()
             catalog = {}
@@ -443,6 +510,7 @@ class Hub:
                 _publish_catalog(self.root, catalog)
             elif (self.root / "catalog.json").exists():
                 raise ValueError("Unexpected existing import catalog")
+            publish(self.root / "portable-recovery", restored_id.encode())
         self.id = restored_id
         with tempfile.NamedTemporaryFile(dir=self.root, delete=False) as marker:
             marker.write(restored_id.encode())
@@ -535,7 +603,7 @@ class _Handler(BaseHTTPRequestHandler):
             raw = self.rfile.read(size)
             if len(raw) != size:
                 raise ValueError("Incomplete request")
-            self._json(hub.commit(json.loads(raw, object_pairs_hook=_unique)))
+            self._json(hub.sync(json.loads(raw, object_pairs_hook=_unique)))
         elif self.command not in ("GET", "HEAD"):
             raise Problem(404, "Unknown endpoint")
         elif match := re.fullmatch(r"/media/([0-9a-f]{64})", path):
@@ -597,6 +665,10 @@ def main():
     hub = Hub(args.root, args.dsn)
     if args.restore:
         hub.restore(args.restore)
+        reopened = Hub(args.root, args.dsn)
+        if reopened.state() != hub.state():
+            raise ValueError("Recovery verification failed")
+        print("Verified read-only recovery at revision", reopened.state()["revision"])
         return
     with make_server(hub, os.environ.get("LIBSYNC_HUB_TOKEN", ""), args.port) as server:
         print(f"Hub listening on http://127.0.0.1:{server.server_port}", flush=True)

@@ -4,12 +4,14 @@ import json
 import os
 import stat
 import time
+from collections import Counter
 from pathlib import Path
 from uuid import uuid4
 
 from libsync.exchange import digest
 from libsync.hub import DIGEST, Hub, Problem, _sync_dir
 from libsync.prep import Prep
+from libsync.records import Admission
 from libsync.staging import CLEANUP, _name
 
 
@@ -17,10 +19,6 @@ class Cleanup:
     def __init__(self, hub):
         self.hub = hub
         self.prep = Prep(hub)
-        with hub._db() as db:
-            db.execute("""CREATE TABLE IF NOT EXISTS libsync_cleanup (
-              hub TEXT NOT NULL,uid TEXT NOT NULL,status TEXT NOT NULL,request TEXT NOT NULL,
-              PRIMARY KEY(hub,uid))""")
 
     def sql(self, db, sql, *args):
         return db.execute(sql.replace("?", "%s") if self.hub.dsn else sql, (self.hub.id, *args))
@@ -61,9 +59,8 @@ class Cleanup:
         row = json.loads(record[0])
         name = _name(row["name"])
         if (
-            row.get("uid") != uid
-            or row.get("approvedSha") != t["sha256"]
-            or row["state"] != "admitted"
+            not Admission(uid, key, t["sha256"]).matches(row)
+            or sum(x["tags"].get("receipt") == key for x in state["tracks"].values()) != 1
             or tags.get("cleanup") != "after-verification"
             or not row["draft"].get("deleteSource")
             or Path(name).suffix.lower() not in CLEANUP
@@ -80,10 +77,11 @@ class Cleanup:
         return row
 
     def ledger(self):
-        with self.hub._db() as db:
+        with self.hub.snapshot() as db:
             prep = self.prep._latest(db)
             state = self.hub._state(db)
             errors = {}
+            counts = Counter(t["tags"].get("receipt") for t in state["tracks"].values())
             for uid, track in state["tracks"].items():
                 tags = track["tags"]
                 key = tags.get("receipt")
@@ -94,9 +92,8 @@ class Cleanup:
                 ).fetchone()
                 r = json.loads(stored[0]) if stored else {}
                 if (
-                    r.get("state") != "admitted"
-                    or r.get("uid") != uid
-                    or r.get("approvedSha") != track["sha256"]
+                    counts[key] != 1
+                    or not Admission(uid, key, track["sha256"]).matches(r)
                     or not r.get("draft", {}).get("deleteSource")
                 ):
                     errors[uid] = "Approval evidence is missing or stale. Keep the source."

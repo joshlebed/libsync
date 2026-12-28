@@ -509,7 +509,9 @@ class AutoFill:
         taken = {track["name"].casefold() for track in catalog["tracks"].values()}
         with self.stage.lock:
             self._prune()
-            rows = {r["id"]: r for r in self.stage.status()["items"]}
+            rows = {
+                r["id"]: r for r in self.stage.status(selection=[p["id"] for p in picks])["items"]
+            }
             items = {}
             pictures = {}
             used = self._picture_usage()
@@ -566,14 +568,14 @@ class AutoFill:
         with self.stage.lock:
             plan = self._get(token)
             item = plan["items"][key]
-            row = self._current(self.stage._rows(), item)
+            row = self._current(self.stage._rows([key]), item)
             if not item["online"]:
                 return item
         # Never block arrivals, manual edits or another Mac on the provider.
         changes, notes, image = release_changes(row, missing_cover=key not in plan["pictures"])
         with self.stage.lock:
             plan = self._get(token)
-            self._current(self.stage._rows(), item)
+            self._current(self.stage._rows([key]), item)
             if not item["online"]:
                 return item
             if image:
@@ -597,11 +599,22 @@ class AutoFill:
 
     def _save(self, rows, revision):
         hub = self.stage.hub
-        with hub._db() as db:
-            hub._lock(db)
+        with hub.write() as db:
             if hub._state(db)["revision"] != revision:
                 raise Problem(409, "Catalog changed. Recheck your selections.")
+            current = self.stage._rows(sorted(r["id"] for r in rows), db=db, lock=True)
+            links = self.stage.store.links(db)
             for row in rows:
+                prior = self._current(current, row)
+                uri = row["draft"].get("spotify", "")
+                if (
+                    uri.startswith("spotify:track:")
+                    and uri != prior["draft"].get("spotify")
+                    and uri in links
+                ):
+                    raise Problem(
+                        409, "Another draft is now linked to this track. Review it first."
+                    )
                 self.stage._save(row, db=db)
 
     def apply(self, token, picks):
@@ -613,7 +626,7 @@ class AutoFill:
             raise ValueError("Choose distinct tracks to update")
         with self.stage.lock:
             plan = self._get(token)
-            rows = self.stage._rows()
+            rows = self.stage._rows([p["id"] for p in picks])
             saved = []
             previous = []
             covers = []
@@ -689,7 +702,7 @@ class AutoFill:
             entry = self.undos.get(token)
             if not entry:
                 raise Problem(409, "Undo expired. Edit the drafts directly.")
-            rows = self.stage._rows()
+            rows = self.stage._rows([p["id"] for p in entry["items"]])
             saved = []
             for pick in entry["items"]:
                 row = self._current(rows, pick)

@@ -20,6 +20,7 @@ from libsync.exchange import (
     parse_export,
     playlist_key,
 )
+from libsync.hub import DIGEST
 from libsync.prep import receipt_current, same_observation
 
 
@@ -262,6 +263,8 @@ class Native:
             # A verified publish can outlive its local pointer update.
             if prior:
                 latest = max(prior.values(), key=lambda r: r["at"])["xml"]
+                if not isinstance(latest, str) or not DIGEST.fullmatch(latest):
+                    raise ValueError("Invalid verified XML identity. Reinspect the export.")
                 saved = self.root / (latest + ".xml")
                 if (
                     saved.is_file()

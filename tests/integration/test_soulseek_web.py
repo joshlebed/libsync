@@ -306,6 +306,7 @@ def test_spotify_hint_requires_one_new_transfer(tmp_path, count):
         response = assign(uri)
         assert response.status_code == 202 and response.json()["queued"]
         assert response.json()["matchSaved"] == (count == 1)
-        saved = Staging(hub)._hints()
+        with hub.snapshot() as db:
+            saved = Staging(hub)._hints(db)
         assert saved == ({worker.queue[0]["id"]: uri} if count == 1 else {})
         assert all(uri not in str(call) for call in worker.calls)

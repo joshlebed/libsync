@@ -49,10 +49,6 @@ def _validate(row, track):
 class Prep:
     def __init__(self, hub):
         self.hub = hub
-        with hub._db() as db:
-            db.execute("""CREATE TABLE IF NOT EXISTS libsync_prep
-                (hub TEXT NOT NULL,generation BIGINT NOT NULL,payload TEXT NOT NULL,
-                 PRIMARY KEY(hub,generation))""")
 
     def _latest(self, db):
         sql = "SELECT payload FROM libsync_prep WHERE hub=? ORDER BY generation DESC LIMIT 1"
@@ -76,8 +72,7 @@ class Prep:
         device = body["device"]
         if not isinstance(device, str) or not device.strip() or len(device) > 64:
             raise ValueError
-        with self.hub._db() as db:
-            self.hub._lock(db)
+        with self.hub.write() as db:
             status = self._latest(db)
             state = self.hub._state(db)
             if (

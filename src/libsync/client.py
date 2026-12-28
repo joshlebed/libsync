@@ -21,6 +21,11 @@ import requests
 from libsync.hub import _validate, backup_states
 from libsync.library import AUDIO, scan
 from libsync.merge import plan, resolve
+from libsync.records import SYSTEM_TAGS
+
+
+class RejectedCommit(ValueError):
+    """A definitive conflict before publication. Transport failures remain resumable."""
 
 
 def digest(path):
@@ -121,6 +126,10 @@ class Client:
             if allow_range_error and response.status_code == 416:
                 return response
             if response.status_code == 409:
+                if path == "/commit":
+                    raise RejectedCommit(
+                        response.json().get("error") or "Server changed. Scan again."
+                    )
                 if path in ("/prep", "/prep/cleanup"):
                     message = response.json().get("error")
                     if message:
@@ -215,6 +224,8 @@ class Client:
                 or not key.strip()
             ):
                 raise ValueError("Select a synced track and a tag")
+            if key in SYSTEM_TAGS:
+                raise ValueError("Protected field. Review this change in libsync.")
             data["tags"].setdefault(track, {})[key] = value
             self.save(tags=data["tags"])
 
@@ -337,9 +348,16 @@ class Client:
                 if track not in tracks:
                     raise ValueError("Track absent at that revision")
                 tracks = {**state["tracks"], track: tracks[track]}
-            return self.start(data, state, local, tracks, f"Restored from revision {revision}")
+            return self.start(
+                data,
+                state,
+                local,
+                tracks,
+                f"Restored from revision {revision}",
+                restore={"revision": int(revision), "track": track},
+            )
 
-    def start(self, data, current, local, tracks, summary):
+    def start(self, data, current, local, tracks, summary, *, restore=None):
         self.check_lineage(data["state"], current)
         _validate(tracks)
         visible = managed(data, tracks)
@@ -350,6 +368,12 @@ class Client:
             hidden = {k: t for k, t in tracks.items() if k not in visible}
             if hidden != {k: t for k, t in current["tracks"].items() if k not in previous}:
                 raise ValueError("Review queue changes must be made on the hub")
+        removed = current["tracks"].keys() - tracks.keys()
+        if any(current["tracks"][uid]["tags"].get("receipt") for uid in removed):
+            published = self.request("GET", "/prep").json()["published"]
+            if affected := sorted(removed & published.keys()):
+                names = ", ".join(current["tracks"][uid]["name"] for uid in affected[:5])
+                raise ValueError("Keep tracks with published Rekordbox prep. Review " + names)
         known = {t["sha256"] for t in current["tracks"].values()}
         for name, sha in local.items():
             self.cache(sha, self._path(name))
@@ -362,6 +386,8 @@ class Client:
             raise ValueError("Local changes during transfer. Scan again.")
         self._check_review(data, current)
         job = dict(before=local, server=current, tracks=tracks, summary=summary, run=str(uuid4()))
+        if restore:
+            job["restore"] = restore
         self.save(pending=job)
         return self.finish(data, job)
 
@@ -384,9 +410,14 @@ class Client:
             if self.inventory(data) != job["before"]:
                 self.save(pending=None)
                 raise ValueError("Local files changed before commit. Review again.")
-            state = self.request(
-                "POST", "/commit", json={**old, "tracks": tracks, "device": data["device"]}
-            ).json()
+            payload = {**old, "tracks": tracks, "device": data["device"]}
+            if job.get("restore"):
+                payload["restore"] = job["restore"]
+            try:
+                state = self.request("POST", "/commit", json=payload).json()
+            except RejectedCommit:
+                self.save(pending=None)
+                raise
         if state["revision"] > expected:
             state = self.request("GET", f"/state/{expected}").json()
         if state["revision"] != expected or state["tracks"] != tracks:

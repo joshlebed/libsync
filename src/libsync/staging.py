@@ -20,7 +20,9 @@ from libsync import intake_audio as audio
 from libsync.durable import publish, replacement_path
 from libsync.exchange import INBOX, digest, library_index, normalized, playlist_key
 from libsync.hub import CHUNK, DIGEST, Problem, _sync_dir
+from libsync.intake_store import IntakeStore
 from libsync.prep import Prep, receipt_current
+from libsync.records import Admission, check_transition
 
 LOG = logging.getLogger(__name__)
 HINT_TTL = 30 * 86400
@@ -162,6 +164,7 @@ class Staging:
     def __init__(self, hub):
         self.hub = hub
         self.prep = Prep(hub)
+        self.store = IntakeStore(hub)
         self.root = hub.root / "intake"
         self.root.mkdir(mode=0o700, exist_ok=True)
         if self.root.is_symlink():
@@ -173,13 +176,6 @@ class Staging:
         self.filings = {}
         self.last_error = ""
         self.inbox = None
-        with hub._db() as db:
-            db.execute("""CREATE TABLE IF NOT EXISTS libsync_intake
-            (hub TEXT NOT NULL, id TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(hub,id))""")
-
-            db.execute("""CREATE TABLE IF NOT EXISTS libsync_transfer_hints (
-                hub TEXT NOT NULL, transfer TEXT NOT NULL, spotify TEXT NOT NULL,
-                created BIGINT NOT NULL, PRIMARY KEY(hub,transfer))""")
 
     def remember_source(self, transfer, uri):
         """A hint belongs to a worker receipt, never to a filename or a peer."""
@@ -210,35 +206,17 @@ class Staging:
             LOG.exception("Could not save the Spotify suggestion")
             return False
 
-    def _hints(self):
+    def _hints(self, db):
         query = "SELECT transfer,spotify FROM libsync_transfer_hints WHERE hub=? AND created>=?"
-        with self.hub._db() as db:
-            return dict(
-                db.execute(
-                    query.replace("?", "%s") if self.hub.dsn else query,
-                    (self.hub.id, int(time.time()) - HINT_TTL),
-                )
-            )
+        return dict(self.hub.sql(db, query, self.hub.id, int(time.time()) - HINT_TTL))
 
     def _rows(self, ids=None, *, db=None, lock=False):
         if db is None:
             with self.hub._db() as conn:
-                return self._rows(ids, db=conn)
-        query = "SELECT id,payload FROM libsync_intake WHERE hub=?"
-        args = [self.hub.id]
-        if ids is not None:
-            if not ids:
-                return {}
-            if any(not isinstance(k, str) or not DIGEST.fullmatch(k) for k in ids):
-                raise ValueError("Invalid receipt ID")
-            query += " AND id IN (" + ",".join("?" for _ in ids) + ")"
-            args.extend(ids)
-        if lock and self.hub.dsn:
-            query += " ORDER BY id FOR UPDATE"
-        rows = db.execute(query.replace("?", "%s") if self.hub.dsn else query, tuple(args))
-        return {k: json.loads(raw) for k, raw in rows}
+                return self.store.rows(conn, ids)
+        return self.store.rows(db, ids, lock=lock)
 
-    def _save(self, row, *, db=None):
+    def _save(self, row, *, db=None, publishing=False):
         if db is None:
             with self.hub.write() as conn:
                 return self._save(row, db=conn)
@@ -249,6 +227,7 @@ class Staging:
             raise Problem(409, "This item changed on another device. Refresh staging.")
         if row["state"] != "admitted" and key in self._admissions(db):
             raise Problem(409, "This source has already been published. Review its receipt.")
+        check_transition(old, row, publishing=publishing)
         updated = {**row, "version": version + 1}
         if old is None:
             sql = "INSERT INTO libsync_intake (payload,hub,id) VALUES(?,?,?) ON CONFLICT DO NOTHING"
@@ -293,6 +272,7 @@ class Staging:
         picture=None,
         source_stat=None,
     ):
+        self.hub.require_writable()
         name = _name(name)
         ext = Path(name).suffix.lower()
         if ext not in audio.FORMATS or not 0 < size <= audio.MAX_AUDIO:
@@ -308,7 +288,12 @@ class Staging:
                 ):
                     raise ValueError("File changed during transfer")
             with self.lock:
-                prior = self._rows([key]).get(key)
+                with self.hub.snapshot() as db:
+                    prior = self._rows([key], db=db).get(key)
+                    if not prior and key in self._admissions(db):
+                        raise Problem(
+                            409, "This arrival was already published. Review the recovery report."
+                        )
                 if prior:
                     return {"id": key, "duplicate": True, "name": prior["name"]}
                 folder = self.root / key
@@ -378,12 +363,8 @@ class Staging:
 
     def transfer_receipts(self):
         """Map worker transfer IDs to the exact intake record, including byte duplicates."""
-        return {
-            transfer: {"id": row["id"], "state": row["state"]}
-            for row in self._rows().values()
-            for transfer in (row.get("transfer"), *row.get("aliases", []))
-            if transfer
-        }
+        with self.hub._db() as db:
+            return self.store.transfers(db)
 
     def discover(self, worker, folder):
         """Use only final names from successful transfers in the flat, read-only inbox."""
@@ -438,8 +419,8 @@ class Staging:
 
     def process_one(self):
         with self.busy:
-            rows = self._rows()
-            row = next((r for r in rows.values() if r["state"] == "waiting"), None)
+            with self.hub._db() as db:
+                row = self.store.next_waiting(db)
             if not row:
                 return False
             key = row["id"]
@@ -563,11 +544,8 @@ class Staging:
             return row
 
     def matches(self):
-        return {
-            r["draft"]["spotify"]: r["id"]
-            for r in self._rows().values()
-            if r["state"] == "review" and r["draft"].get("spotify", "").startswith("spotify:track:")
-        }
+        with self.hub._db() as db:
+            return self.store.links(db)
 
     @staticmethod
     def _managed(catalog):
@@ -579,24 +557,37 @@ class Staging:
 
     def inbox_count(self):
         """Keep the closed sidebar current without loading the prep ledger or sending drafts."""
-        with self.lock:
-            pending = {
-                key
-                for key, row in self._rows().items()
-                if row["state"] in ("waiting", "review", "error")
-            }
-            # Catalog admission can survive a crash before the receipt update.
-            if pending:
-                pending.difference_update(self._managed(self.hub.state()))
-            return len(pending)
+        with self.hub.snapshot() as db:
+            return self.store.count(db, self._admissions(db))
 
-    def status(self):
-        with self.lock:
-            rows = self._rows()
-            catalog = self.hub.state()
-            ledger = self.prep.status()
+    def status(self, *, selection=None):
+        with self.lock, self.hub.snapshot() as db:
+            rows = self._rows(selection, db=db)
+            catalog = self.hub._state(db)
+            ledger = self.prep._latest(db)
             managed = self._managed(catalog)
-            hints = self._hints() if any(r.get("transfer") for r in rows.values()) else {}
+            if selection is None:
+                for key, uid in managed.items():
+                    track = catalog["tracks"][uid]
+                    tags = track["tags"]
+                    if key not in rows:
+                        rows[key] = dict(
+                            id=key,
+                            name=tags.get("sourceName", track["name"]),
+                            at=tags.get("admitted", ""),
+                            size=0,
+                            version=0,
+                            origin="recovered",
+                            state="admitted",
+                            batch=tags.get("batch", ""),
+                        )
+                    if not Admission(uid, key, track["sha256"]).matches(rows[key]):
+                        rows[key]["recovery"] = (
+                            "Missing or stale approval evidence. Keep the original and review the recovery report."
+                        )
+            else:
+                rows.update(self.store.donors(db, rows))
+            hints = self._hints(db) if any(r.get("transfer") for r in rows.values()) else {}
             seen = {}
             for t in catalog["tracks"].values():
                 for value in (t["sha256"], t["tags"].get("audioHash")):
@@ -819,7 +810,7 @@ class Staging:
             for key, uid in added.items():
                 row = locked[key]
                 row.update(state="admitted", uid=uid, approvedSha=state["tracks"][uid]["sha256"])
-                self._save(row, db=db)
+                self._save(row, db=db, publishing=True)
         return dict(revision=saved["revision"], ids=list(added.values()), batch=batch)
 
     def outcome(self, batch, revision, ids):

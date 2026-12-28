@@ -28,11 +28,6 @@ class Spotify:
         self.imported = json.loads(index.read_bytes()) if index.exists() else {}
         self.links, self.issues = playlist_links(self.imported)
         with hub._db() as db:
-            db.execute("""CREATE TABLE IF NOT EXISTS spotify_control
-                (hub TEXT PRIMARY KEY, payload TEXT NOT NULL)""")
-            db.execute("""CREATE TABLE IF NOT EXISTS spotify_snapshots
-                (hub TEXT, playlist TEXT, version TEXT, fetched BIGINT, items TEXT,
-                 PRIMARY KEY(hub,playlist))""")
             self.sql(db, "INSERT INTO spotify_control VALUES (?, '{}') ON CONFLICT DO NOTHING")
         # Exactly one browser gateway per deployment. Never resume a pull on boot.
         with self.edit() as (db, state):

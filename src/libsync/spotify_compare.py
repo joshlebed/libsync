@@ -1,10 +1,10 @@
 """Compare an ordered Spotify snapshot with current libsync tracks without writing either."""
 
-import json
 import re
 import unicodedata
 from collections import Counter, defaultdict
 
+from libsync.records import SpotifyChoice
 from libsync.spotify_read import ID
 
 LEGACY_NAME = "Rekordbox playlist name (need to replace with path)"
@@ -55,21 +55,11 @@ def compare(tracks, links, snapshots):
         tags = track["tags"]
         if tags.get("review") == "dismissed":
             continue
-        uri = tags.get("spotify", "")
-        if uri.startswith("libsync:"):
+        choice = SpotifyChoice.read(tags)
+        if choice.state == "negative":
             continue
-        if uri:
-            try:
-                match = json.loads(tags.get("mapping", "{}"))
-            except ValueError:
-                match = None
-            review = (
-                not isinstance(match, dict)
-                or match.get("Retry auto match (input)")
-                or match.get("Spotify URL (input)")
-                or tags.get("review") == "pending"
-            )
-            (uncertain if review else by_uri)[uri].add(uid)
+        if choice.value:
+            (uncertain if choice.state == "uncertain" else by_uri)[choice.value].add(uid)
         title = tags.get("title") or track["name"].rsplit(".", 1)[0].split(" - ")[-1]
         if key := _key(title):
             by_title[key].add(uid)

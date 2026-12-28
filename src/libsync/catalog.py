@@ -488,6 +488,7 @@ def browser_server(hub, host, owner, address=("127.0.0.1", 0), *, spotify_id="",
 
 if __name__ == "__main__":
     hub = Hub(Path("/data"), os.environ["LIBSYNC_DSN"])
+    hub.require_writable()
     with serve(hub, os.environ["LIBSYNC_HUB_TOKEN"], ("0.0.0.0", 8787)) as api:
         if host := os.getenv("LIBSYNC_WEB_HOST"):
             key_file = os.getenv("LIBSYNC_SOULSEEK_KEY_FILE")

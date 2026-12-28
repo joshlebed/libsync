@@ -24,7 +24,7 @@ function stagingPanel(){
   const option=(label,value)=>new Option(label,value);
   const identity=r=>({id:r.id,version:r.version});
   const plural=(n,one,many=one+'s')=>n+' '+(n===1?one:many);
-  const alike=(a,b)=>join(a)===join(b), holds=(list,p)=>list.some(x=>alike(x,p));
+  const alike=(a,b)=>a.length===b.length&&a.every((part,i)=>fold(part)===fold(b[i])), holds=(list,p)=>list.some(x=>alike(x,p));
   const canon=v=>JSON.stringify(v,(k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?
     Object.fromEntries(Object.entries(x).sort(([a],[b])=>a<b?-1:a>b?1:0)):x);
   // An emptied field and a missing one are the same draft.
@@ -178,6 +178,7 @@ function stagingPanel(){
       if(d.spotify)out.push([d.spotify.startsWith('libsync:')?'Not on Spotify':'Spotify linked','']);
       if(d.playlists.length)out.push([plural(d.playlists.length,'playlist'),'']);
     }else if(r.state==='admitted'){
+      if(r.recovery)out.push(['Review recovery','stWarn']);
       out.push(r.prep==='filed'?['Filed','stSuccess']:['To file','']);
       out.push([native(r),'']);
       if(filings.has(r.id))out.push(['Edited','stWarn']);
@@ -681,6 +682,7 @@ function stagingPanel(){
     // Reattached in the same task, so a redraw does not interrupt the audition.
     detail.append(player);
     if(r.state==='admitted'){
+      if(r.recovery)detail.append(text(r.recovery,'stWarn'));
       const target={playlists:plan(r)},slot=node('div'),edited=node('div');
       const picker=playlistPicker(target,()=>{file(r,target.playlists);list();regroup();note();},false);
       function note(){
