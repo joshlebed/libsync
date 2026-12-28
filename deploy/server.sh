@@ -58,6 +58,11 @@ if host := os.environ.get("LIBSYNC_WEB_HOST"):
     with urlopen(check, timeout=10) as response:
         assert isinstance(json.load(response)["items"], list)
     print("✓ staging available · FFmpeg installed")
+    check = Request("http://127.0.0.1:8790/library-state",
+                    headers={"Host": host, "Tailscale-User-Login": os.environ["LIBSYNC_WEB_OWNER"]})
+    with urlopen(check, timeout=10) as response:
+        assert b"Library State" in response.read()
+    print("✓ Library State available")
 PY
 if [ -f "$store/soulseek/api-key" ]; then
     compose exec -T cleanup python -B - <<'PY'

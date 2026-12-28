@@ -7,4 +7,5 @@ RUN python hub_requirements.py > /tmp/hub-requirements.txt && \
     pip check
 COPY src/libsync/ /app/libsync/
 USER 1000:1000
+RUN python -B -c 'from libsync.shell import bundle, state_page; bundle(soulseek=True); state_page()'
 CMD ["python", "-B", "-m", "libsync.catalog"]

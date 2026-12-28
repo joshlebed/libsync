@@ -1,6 +1,7 @@
 **
 !src/libsync/*.py
 !src/libsync/catalog.html
+!src/libsync/state.html
 !src/libsync/*.js
 !src/libsync/*.css
 !uv.lock
