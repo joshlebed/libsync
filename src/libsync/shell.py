@@ -34,3 +34,16 @@ def bundle(soulseek=False):
             page = page.replace(marker, f"<{tag}>{asset}</{tag}>")
     body = page.encode()
     return body, hashlib.sha256(body).hexdigest()
+
+
+@lru_cache(maxsize=2)
+def state_page(local=False):
+    root = Path(__file__).parent
+    page = (root / "state.html").read_text()
+    if local:
+        page = page.replace('<html lang="en">', '<html lang="en" data-local>')
+    return (
+        page.replace("/*styles*/", (root / "state.css").read_text())
+        .replace("/*logic*/", (root / "state.js").read_text())
+        .encode()
+    )

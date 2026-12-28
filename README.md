@@ -19,6 +19,10 @@ approve the batch, prepare local imports, then verify a
 fresh native export. Start with the lab before [attaching a collection](docs/attach.md).
 Read [operations and recovery](docs/recovery.md) before a production upgrade.
 
+Use [Library State](docs/library-state.md) to inspect the original catalog
+and later arrivals across Macs. Compare local MP3s, ID3 fields, Rekordbox
+exports and prep receipts before deciding what to sync.
+
 ## Try the two-user sync lab
 
 From a checkout with uv, run `make lab`. Open the two local links in the

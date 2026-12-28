@@ -1,0 +1,366 @@
+:root {
+  color-scheme: dark;
+  --bg: #111216;
+  --panel: #191b22;
+  --raised: #242733;
+  --line: #323542;
+  --muted: #abb2c4;
+  --text: #f1f2f7;
+  --accent: #c2b9ff;
+  --tint: #302e48;
+  --ok: #82debf;
+  --warn: #ffd094;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  font:
+    14px/1.48 -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  background: var(--bg);
+  color: var(--text);
+}
+main,
+header {
+  max-width: 1450px;
+  margin: auto;
+  padding: 0 24px;
+}
+header {
+  padding-top: 22px;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+h1 {
+  font-size: 21px;
+  letter-spacing: -0.04em;
+}
+h2 {
+  font-size: 17px;
+  letter-spacing: -0.02em;
+}
+h3 {
+  font-size: 13px;
+  margin: 16px 0 6px;
+}
+p,
+small,
+span,
+label {
+  font-size: 13px;
+  color: var(--muted);
+}
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+}
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+#home {
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.04em;
+}
+#status,
+#result:not(:empty) {
+  margin-top: 8px;
+}
+button,
+input,
+select,
+.primary {
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  padding: 8px 12px;
+  min-width: 0;
+  max-width: 100%;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+button,
+select,
+summary,
+.primary {
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+button:hover:enabled,
+select:hover {
+  background: #323645;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.primary,
+.primary:hover:enabled {
+  font-weight: 600;
+  color: #171328;
+  background: var(--accent);
+}
+#refresh,
+#scan {
+  margin-left: auto;
+}
+#warning,
+.warn {
+  color: var(--warn);
+}
+.ok {
+  color: var(--ok);
+}
+#warning {
+  padding: 10px 0;
+}
+#scanBox,
+#devices section,
+article {
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--panel);
+  padding: 16px;
+  min-width: 0;
+}
+#scanBox {
+  margin-top: 14px;
+}
+#scanBox p {
+  margin: 6px 0 10px;
+}
+#devices {
+  margin: 16px 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(370px, 100%), 1fr));
+  gap: 12px;
+}
+#devices h2 {
+  margin-right: auto;
+}
+#devices small {
+  display: block;
+  margin-top: 6px;
+}
+#devices .bar span {
+  font-weight: 600;
+}
+summary {
+  color: var(--accent);
+  font-size: 13px;
+  margin-top: 9px;
+}
+details > div {
+  overflow: auto;
+  max-height: 182px;
+}
+details p {
+  padding-top: 5px;
+}
+#query {
+  flex: 1;
+  min-width: min(245px, 100%);
+  background: var(--panel);
+}
+#count {
+  min-width: 100px;
+  text-align: right;
+}
+.split {
+  display: grid;
+  grid-template-columns: minmax(270px, 32%) minmax(0, 1fr);
+  gap: 16px;
+  margin: 14px 0 28px;
+  align-items: start;
+}
+#list,
+article {
+  overflow: auto;
+  max-height: max(450px, 66vh);
+  overflow-wrap: anywhere;
+}
+#list {
+  border-top: 1px solid var(--line);
+}
+#list button {
+  border: none;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  display: block;
+  text-align: left;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 0;
+}
+#list button:hover {
+  background: var(--raised);
+}
+#list [aria-current="true"] {
+  background: var(--tint);
+  box-shadow: inset 3px 0 var(--accent);
+}
+#list b,
+#list small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#list span {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+}
+#list .more {
+  color: var(--accent);
+  text-align: center;
+}
+article > p {
+  margin: 5px 0;
+}
+#list > p {
+  padding: 14px;
+}
+.table {
+  overflow: auto;
+}
+table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+  font-size: 13px;
+  text-align: left;
+}
+td,
+th {
+  vertical-align: top;
+  min-width: 103px;
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+  white-space: pre-line;
+}
+th {
+  font-weight: 500;
+  color: var(--muted);
+}
+th:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--panel);
+  min-width: 95px;
+  width: 100px;
+}
+tr.diff td,
+tr.diff th {
+  background: #342c23;
+}
+tr.diff th {
+  color: var(--warn);
+}
+#detail summary {
+  margin-top: 14px;
+}
+@media (max-width: 780px) {
+  main,
+  header {
+    padding-inline: 12px;
+  }
+  header {
+    padding-top: 12px;
+  }
+  .bar {
+    gap: 7px;
+  }
+  h1 {
+    font-size: 18px;
+  }
+  #revision {
+    order: 4;
+  }
+  #list {
+    max-height: 210px;
+  }
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  article {
+    max-height: none;
+    padding: 12px;
+  }
+  #count {
+    min-width: 0;
+    margin-left: auto;
+  }
+  #filter {
+    max-width: 75%;
+  }
+  #query {
+    flex-basis: 100%;
+  }
+  td,
+  th {
+    font-size: 12px;
+    min-width: 91px;
+  }
+  th:first-child {
+    min-width: 80px;
+  }
+  #devices section {
+    padding: 12px;
+  }
+  #devices {
+    gap: 8px;
+  }
+}
+
+#overview {
+  margin: 0 0 12px;
+  gap: 6px;
+}
+#overview button {
+  background: var(--panel);
+  padding: 6px 9px;
+  color: var(--muted);
+  font-size: 12px;
+}
+#overview b {
+  color: var(--text);
+  margin-left: 4px;
+}
+#overview [aria-pressed="true"],
+#overview button:hover {
+  background: var(--tint);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+@media (max-width: 600px) {
+  #overview {
+    flex-wrap: nowrap;
+    overflow: auto;
+    padding: 1px;
+  }
+  #overview button {
+    white-space: nowrap;
+  }
+}

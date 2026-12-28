@@ -163,14 +163,14 @@ class Client:
         ):
             raise ValueError("Attached path changed")
 
-    def inventory(self, data, *, allow_empty=False):
+    def inventory(self, data, *, allow_empty=False, inspect_file=None):
         self._check_folder(data)
         if (allow_empty or not (data["state"] or {}).get("tracks")) and not any(
             p.suffix.lower() in AUDIO or p.is_symlink() or not p.is_file()
             for p in self.music.iterdir()
         ):
             return {}
-        files = scan(self.music)
+        files = scan(self.music, inspect_file=inspect_file)
         if not data.get("attached"):
             return files
         self._check_folder(data)
@@ -242,24 +242,28 @@ class Client:
         if ancestor != prior:
             raise ValueError("Divergent server history. Compare recovery copies before syncing.")
 
+    def review_inputs(self, *, inspect_file=None):
+        """Collect a consistent plan under the caller's sync lock. No apply token."""
+        data = self.read()
+        if data["pending"]:
+            raise ValueError("Interrupted sync. Run the resume command first.")
+        current = self.request("GET", "/state").json()
+        prior = data["state"]
+        self.check_lineage(prior, current)
+        local = self.inventory(data, inspect_file=inspect_file)
+        self._check_review(data, current)
+        base = managed(data, prior["tracks"] if prior else {})
+        remote_tracks = managed(data, current["tracks"])
+        if base.keys() & (current["tracks"].keys() - remote_tracks.keys()):
+            raise ValueError("A managed track left the approved library. Check its review status.")
+        items = plan(base, local, remote_tracks, local_tags=data["tags"])
+        return data, current, local, items
+
     def preview(self, *, media=None):
         with self.locked():
-            data = self.read()
-            if data["pending"]:
-                raise ValueError("Interrupted sync. Run the resume command first.")
-            current = self.request("GET", "/state").json()
-            prior = data["state"]
-            self.check_lineage(prior, current)
-            local = self.inventory(data)
-            self._check_review(data, current)
-            base = managed(data, prior["tracks"] if prior else {})
-            remote_tracks = managed(data, current["tracks"])
-            if base.keys() & (current["tracks"].keys() - remote_tracks.keys()):
-                raise ValueError(
-                    "A managed track left the approved library. Check its review status."
-                )
-            items = plan(base, local, remote_tracks, local_tags=data["tags"])
+            data, current, local, items = self.review_inputs()
             if media is not None:
+                remote_tracks = managed(data, current["tracks"])
                 remote = {
                     t["name"]: t["sha256"] for t in remote_tracks.values() if t["name"] not in local
                 }

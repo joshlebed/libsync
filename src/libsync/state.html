@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Library State · libsync</title>
+<style>/*styles*/</style>
+<header>
+ <div class="bar">
+  <a id="home" href="/">libsync</a> <span>/</span><h1>Library State</h1>
+  <span id="revision"></span>
+  <button id="refresh">Refresh</button>
+  <a id="desk" class="primary" href="http://127.0.0.1:8789/library-state" target="_blank" rel="noreferrer">Scan on this Mac ↗</a>
+ </div>
+ <p id="status" role="status">Loading snapshots…</p>
+</header>
+<main>
+ <section id="scanBox" hidden>
+  <h2 id="scanTitle">Scan this Mac</h2>
+  <p>Read the music folder and share a snapshot with your private hub. Optionally choose a fresh Rekordbox collection XML from this Mac. The raw XML stays here. Scanning never syncs files, imports tracks or publishes prep.</p>
+  <div class="bar">
+    <label for="xml">Optional XML</label><input type="file" id="xml" accept=".xml">
+    <button id="clear" hidden>Clear</button><button id="scan" class="primary">Scan files</button>
+  </div>
+  <p id="result" role="status"></p>
+ </section>
+ <p id="warning" role="alert" hidden></p>
+ <section id="devices" aria-label="Device snapshots"></section>
+ <nav id="overview" class="bar" aria-label="Quick filters"></nav>
+ <div class="bar" id="tools">
+  <input type="search" id="query" aria-label="Search the catalog" placeholder="Search artist, title, filename, ID or playlist…">
+  <select id="filter" aria-label="Filter tracks"></select>
+  <span id="count" role="status"></span>
+ </div>
+ <div class="split">
+  <div id="list" aria-label="Catalog tracks" role="region"></div>
+  <article id="detail" aria-label="Track evidence"></article>
+ </div>
+</main>
+<script>/*logic*/</script>
+</html>

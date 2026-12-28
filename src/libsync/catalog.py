@@ -13,64 +13,17 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
 
-from libsync import stage_routes
+from libsync import library_state, observation_store, stage_routes
 from libsync.autofill import AutoFill
 from libsync.cleanup import Cleanup
-from libsync.exchange import library_index
 from libsync.hub import Hub, Problem, _Handler, _unique
 from libsync.media import TYPES, metadata
 from libsync.prep import Prep
-from libsync.shell import bundle
+from libsync.projection import display_catalog, labels
+from libsync.shell import bundle, state_page
 from libsync.soulseek_web import Soulseek
 from libsync.spotify_cache import Spotify
 from libsync.staging import Staging
-
-# Keep source paths, mapping notes and analysis data out of the browser response.
-ATTRIBUTES = {
-    "TotalTime": "duration",
-    "DateAdded": "added",
-    "Year": "year",
-    "PlayCount": "plays",
-    "BitRate": "bitrate",
-    "TrackNumber": "trackNumber",
-    "Composer": "composer",
-    "Colour": "color",
-    "Color": "color",
-    "Album": "album",
-    "Label": "label",
-    "Mix": "mix",
-    "Remixer": "remixer",
-    "SampleRate": "sampleRate",
-    "Kind": "kind",
-}
-FIELDS = {
-    *ATTRIBUTES.values(),
-    "artist",
-    "title",
-    "genre",
-    "comments",
-    "labels",
-    "rating",
-    "review",
-    "key",
-    "bpm",
-    "rekordbox_id",
-    "spotify",
-    "admitted",
-    "receipt",
-    "prep",
-    "batch",
-}
-
-
-def labels(tags):
-    """Expose imported My Tag comments without rewriting the original XML fields."""
-    if "labels" in tags:
-        return tags["labels"]
-    match = re.fullmatch(r"\s*/\*([^*]*)\*/\s*", tags.get("comments", ""))
-    if not match:
-        return ""
-    return ", ".join(x.strip() for x in match[1].split("/") if x.strip())
 
 
 def change_labels(tags, values, operation):
@@ -91,42 +44,6 @@ def change_labels(tags, values, operation):
     if len(result) > 4096:
         raise ValueError
     return result
-
-
-def display_tracks(state):
-    tracks = {}
-    for uid, item in state["tracks"].items():
-        tags = {k: v for k, v in item["tags"].items() if k in FIELDS}
-        if source := item["tags"].get("attributes"):
-            try:
-                attrs = json.loads(source)
-            except (ValueError, RecursionError):
-                attrs = None
-            if isinstance(attrs, dict):
-                for key, field in ATTRIBUTES.items():
-                    if isinstance(attrs.get(key), str) and attrs[key]:
-                        tags.setdefault(field, attrs[key])
-        tags["labels"] = labels(tags)
-        tracks[uid] = {**item, "tags": tags}
-    return tracks
-
-
-def display_catalog(state, sidecar):
-    """One presentation format for both the authenticated API and local backups."""
-    sidecar = library_index(state, sidecar)
-    return {
-        "revision": state["revision"],
-        "tracks": display_tracks(state),
-        "folders": sidecar.get("folders", []),
-        "playlists": [
-            {
-                "path": entry["path"],
-                "ids": entry["ids"],
-                "parts": entry.get("parts") or entry["path"].split(" / "),
-            }
-            for entry in sidecar.get("playlists", [])
-        ],
-    }
 
 
 def edit_session(hub, revision, patches):
@@ -233,6 +150,16 @@ class Catalog(_Handler):
             self.headers.get("Authorization", "").encode(), self.server.authorization
         ):
             raise Problem(401, "Authentication required")
+        if self.path == "/observations" and self.command == "POST":
+            size = self._length()
+            if size > observation_store.LIMIT:
+                raise Problem(413, "Scan too large")
+            raw = self.rfile.read(size)
+            if len(raw) != size:
+                raise ValueError
+            return self._json(
+                observation_store.save(self.server.hub, json.loads(raw, object_pairs_hook=_unique))
+            )
         if self.path == "/prep/cleanup" and self.command == "POST":
             size = self._length()
             if size > 4096:
@@ -288,6 +215,19 @@ class Catalog(_Handler):
             )
             return True
         if self.command in {"GET", "HEAD"}:
+            if self.path == "/library-state":
+                self._bytes(
+                    state_page(),
+                    "text/html; charset=utf-8",
+                    {
+                        "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+                        "Referrer-Policy": "no-referrer",
+                    },
+                )
+                return True
+            if self.path == "/observations":
+                self._json(library_state.dashboard(self.server.hub))
+                return True
             if self.path == "/history":
                 self._json(self.server.hub.history())
                 return True

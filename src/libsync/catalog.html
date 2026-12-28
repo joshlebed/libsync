@@ -126,6 +126,7 @@ textarea { resize:vertical }
 <main>
   <aside aria-label="Browse">
     <div class="over">Collection</div><div id="views"></div>
+    <button id="libraryState" hidden>Library State <small>↗</small></button>
     <button id="intakeOpen" hidden>Staging <small id="intakeCount">↗</small></button>
     <button id="spOpen" hidden>Spotify <small>↗</small></button>
     <button id="slOpen" hidden>Soulseek <small>↗</small></button>
@@ -141,6 +142,7 @@ textarea { resize:vertical }
       <button id="studioToggle" aria-pressed="false" aria-controls="studio" title="Tagging workspace (B)" disabled>Tagging</button>
       <button id="match" disabled title="Compatible key and ±3% BPM for the focused track (M)">Match</button>
       <button id="filterToggle" title="Filter tracks (F)">Filters</button>
+      <button id="trackState" title="Library State for this track" hidden>State ↗</button>
       <button id="columns" title="Sort and customize columns" aria-label="Sort and customize columns">Columns</button>
       <button id="dismiss" hidden>Dismiss</button><button id="approve" hidden>Approve</button>
       <button id="edit" class="primary" disabled>Edit tags</button>
@@ -777,7 +779,12 @@ $('history').onclick = async () => {
 };
 const studio=taggingStudio();
 const soulseek=central&&document.documentElement.hasAttribute('data-soulseek')?soulseekPanel():null;
-if(central){spotifyPanel();stagingPanel();}
+if(central){
+  spotifyPanel();stagingPanel();
+  $('libraryState').hidden=$('trackState').hidden=false;
+  $('libraryState').onclick=()=>window.open('/library-state','_blank','noopener,noreferrer');
+  $('trackState').onclick=()=>window.open('/library-state#'+(visible[current]||''),'_blank','noopener,noreferrer');
+}
 startLibrary();
 </script>
 </html>

@@ -158,6 +158,10 @@ that both block incoming connections may fail to transfer.
 
 ## Laptop
 
+[Library State](library-state.md) compares explicit scans from each device
+and previews sync operations without applying them. Use the hosted sidebar
+or the State button on a focused track.
+
 Keep the private client in `~/.local/share/libsync` with mode 0700. Copy
 the branch's src/libsync package into src/ there. Install requests, mutagen
 and pillow in a Python 3.13 venv named venv. Write the SSH alias to host and

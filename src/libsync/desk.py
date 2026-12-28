@@ -15,6 +15,8 @@ from libsync.client import Client, initialize
 from libsync.exchange import MAX_XML
 from libsync.media import Media, chunks
 from libsync.native import Native
+from libsync.observation import capture
+from libsync.shell import state_page
 
 ERRORS = (OSError, ValueError, requests.RequestException)
 
@@ -60,6 +62,10 @@ class Handler(BaseHTTPRequestHandler):
         ):
             return self.respond(403, {"error": "Open the local URL"})
         if self.command == "GET":
+            if self.path == "/library-state":
+                return self.respond(200, state_page(local=True), True)
+            if self.path == "/observations":
+                return self.respond(200, client.request("GET", "/observations").json())
             if self.path == "/rekordbox":
                 return self.respond(
                     200, Path(__file__).with_name("rekordbox.html").read_bytes(), True
@@ -82,7 +88,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/status":
                 return self.respond(200, client.status())
         elif self.command == "POST":
-            if self.path.startswith("/api/rekordbox"):
+            if self.path.startswith("/api/rekordbox") or self.path == "/api/observations":
                 if (
                     self.headers.get_all("Host") != [host]
                     or self.headers.get_all("Origin") != ["http://" + host]
@@ -91,6 +97,14 @@ class Handler(BaseHTTPRequestHandler):
                     or len(self.headers.get_all("Content-Length", [])) != 1
                 ):
                     return self.respond(403, {"error": "Use the local Sync desk"})
+                if self.path == "/api/observations":
+                    size = int(self.headers["Content-Length"])
+                    if not 0 <= size <= MAX_XML:
+                        raise ValueError("Choose a collection XML up to 64 MB.")
+                    raw = self.rfile.read(size)
+                    if len(raw) != size:
+                        raise ValueError("Incomplete upload")
+                    return self.respond(200, capture(client, raw))
                 if self.path == "/api/rekordbox/export":
                     size = int(self.headers["Content-Length"])
                     if not 0 < size <= MAX_XML:

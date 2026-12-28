@@ -40,7 +40,7 @@ def _entries(root: Path) -> dict[str, tuple[int, ...]]:
     return found
 
 
-def scan(root: Path) -> Inventory:
+def scan(root: Path, *, inspect_file=None) -> Inventory:
     """Do not publish a partial inventory if the folder changes during the scan."""
     before = _entries(root)
     inventory = {}
@@ -50,6 +50,9 @@ def scan(root: Path) -> Inventory:
             info = os.fstat(fd)
             if (info.st_dev, info.st_ino) != before[name][:2] or not stat.S_ISREG(info.st_mode):
                 raise ValueError("Library changed during scan")
+            if inspect_file is not None:
+                inspect_file(name, stream)
+                stream.seek(0)
             inventory[name] = hashlib.file_digest(stream, "sha256").hexdigest()
     if before != _entries(root):
         raise ValueError("Library changed during scan")

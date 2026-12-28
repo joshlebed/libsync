@@ -121,6 +121,7 @@ def _merge(base, local, server, decisions, local_tags):
                 "id": item_id,
                 "name": name,
                 "kind": kind,
+                "field": field,
                 "detail": detail,
                 "choices": [{"value": value, "label": label} for value, label in options.items()],
                 "default": default,
