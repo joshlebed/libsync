@@ -52,6 +52,9 @@ dev = [
     "pytest-asyncio>=0.24.0",
     "aioresponses>=0.7.6",
 ]
+rehearsal = [
+    "playwright==1.66.1",
+]
 
 [tool.uv]
 package = true

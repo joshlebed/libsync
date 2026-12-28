@@ -95,15 +95,19 @@ python -m libsync.hub --root "$scratch/recovered" --port 18787
 
 ## Automated rehearsal
 
-Run `make check` with the development environment installed. The additional
-browser test needs Playwright with Chromium, psycopg and PostgreSQL binaries.
-Set `LIBSYNC_PG_BIN` to the directory containing initdb and pg_ctl and
-`LIBSYNC_BROWSER_TEST=1`. Set `LIBSYNC_BROWSER_CHANNEL=chrome` to use installed
-Chrome. With downloaded Chromium, set `PLAYWRIGHT_BROWSERS_PATH` to the same
-absolute directory for installation and testing. The test uses an isolated
-home directory, so it cannot see the normal browser cache. It starts private Unix-socket clusters in fresh temporary
-directories and builds a second cluster from a laptop backup. It ignores
-the normal hub DSN. See the library-lab workflow for the Linux setup.
+Run `uv sync --locked --all-extras --group rehearsal` and
+`.venv/bin/playwright install chromium webkit`. Install PostgreSQL 17 tools,
+OpenSSL and FFmpeg with libmp3lame. Set `LIBSYNC_PG_BIN` if pg_config
+is missing or points at another installation. With system Chrome,
+set `LIBSYNC_BROWSER_CHANNEL=chrome`. When using downloaded Chromium,
+set PLAYWRIGHT_BROWSERS_PATH to the same absolute directory at install
+and test time. Some tests use a temporary home directory.
+
+Run `make check-full` for the release gate. It checks tool versions,
+runs the full suite including disposable Unix-socket clusters and the
+two-client rebuild, and repeats staging flows under WebKit with a temporary
+loopback TLS certificate. Missing suites and skipped tests fail the gate.
+`make check` remains a quick local check with optional integrations.
 
 ## Limits before a live rollout
 

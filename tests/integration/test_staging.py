@@ -4,6 +4,8 @@ import io
 import json
 import os
 import shutil
+import ssl
+import subprocess
 import threading
 import zipfile
 from contextlib import contextmanager
@@ -235,65 +237,66 @@ GUARDED = "() => !window.dispatchEvent(new Event('beforeunload', {cancelable: tr
 
 @contextmanager
 def session(tmp_path):
-    """One Chromium page on the trusted origin of a disposable hub with a running intake."""
+    """A real TLS origin so WebKit and Chromium can upload binary request bodies."""
     from playwright.sync_api import sync_playwright
     from test_spotify_hub import library
     from test_sync_browser import cluster
 
+    key, cert = tmp_path / "key", tmp_path / "cert"
+    subprocess.run(
+        [
+            "openssl",
+            "req",
+            "-new",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-keyout",
+            key,
+            "-out",
+            cert,
+            "-days",
+            "1",
+            "-subj",
+            "/CN=localhost",
+        ],
+        check=True,
+        stderr=subprocess.PIPE,
+    )
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
     with cluster() as dsn, sync_playwright() as pw:
         hub = library(tmp_path / "test", dsn)
         server = catalog.browser_server(hub, HOST, OWNER)
-        with running(server) as url:
+        server.host = f"127.0.0.1:{server.server_port}"
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+        with running(server):
             stop = threading.Event()
             worker = threading.Thread(target=server.staging.run, args=(stop,), daemon=True)
             worker.start()
-            chromium = pw.chromium.launch(channel=os.getenv("LIBSYNC_BROWSER_CHANNEL"))
             errors = []
-
-            def route(r):
-                req = r.request
-                if not req.url.startswith(ORIGIN + "/"):
-                    r.abort()
-                    return
-                headers = {
-                    **IDENTITY,
-                    **{
-                        k: v
-                        for k, v in req.headers.items()
-                        if k in {"origin", "x-libsync", "content-type", "range"}
-                    },
-                }
-                res = requests.request(
-                    req.method,
-                    url + req.url[len(ORIGIN) :],
-                    headers=headers,
-                    data=req.post_data_buffer,
-                    timeout=8,
-                )
-                r.fulfill(
-                    status=res.status_code,
-                    headers={
-                        k: v
-                        for k, v in res.headers.items()
-                        if k.lower() in ("content-range", "accept-ranges")
-                    },
-                    body=res.content,
-                    content_type=res.headers["Content-Type"],
-                )
-
             try:
-                page = chromium.new_page(
-                    viewport={"width": 1200, "height": 800}, service_workers="block"
+                browser = (
+                    pw.webkit.launch()
+                    if os.getenv("LIBSYNC_WEBKIT")
+                    else pw.chromium.launch(channel=os.getenv("LIBSYNC_BROWSER_CHANNEL"))
+                )
+                page = browser.new_page(
+                    viewport={"width": 1200, "height": 800},
+                    base_url="https://" + server.host,
+                    ignore_https_errors=True,
+                    service_workers="block",
+                    extra_http_headers={"Tailscale-User-Login": OWNER},
                 )
                 page.set_default_timeout(8000)
                 page.on("pageerror", lambda exc: errors.append(str(exc)))
-                page.route("**/*", route)
                 yield page, server.staging, errors
+                browser.close()
             finally:
                 stop.set()
                 server.staging.wakeup.set()
                 worker.join(3)
-                chromium.close()
 
 
 def field(page, name):
@@ -309,7 +312,7 @@ def test_browser_upload_and_approval(tmp_path):
     tone(f, 500)
     with session(tmp_path) as (page, stage, errors):
         hub = stage.hub
-        page.goto(ORIGIN + "/#staging")
+        page.goto("/#staging")
         expect(page.locator("#stRows")).to_contain_text("No matching arrivals")
         page.locator("#stFiles").set_input_files(str(f))
         expect(page.locator("#stInspect")).to_contain_text("Metadata")
@@ -351,7 +354,7 @@ def test_folder_drop_cancel_and_audition(tmp_path):
     tone(folder / "A - Two.wav", 520)
     (folder / "notes.txt").write_text("skip this")
     with session(tmp_path) as (page, stage, errors):
-        page.goto(ORIGIN + "/#staging")
+        page.goto("/#staging")
         expect(page.locator("#stRows")).to_contain_text("No matching arrivals")
         page.evaluate("""() => {
           const picker = document.createElement('input');
@@ -413,7 +416,7 @@ def test_browser_keeps_drafts(tmp_path):
             row["draft"]["fields"]["genre"] = genre
             stage.save_draft(key, row["version"], row["draft"])
 
-        page.goto(ORIGIN + "/#staging")
+        page.goto("/#staging")
         page.locator("#stFiles").set_input_files(str(f))
         expect(page.locator("#stInspect")).to_contain_text("Metadata")
         key = stage.status()["items"][0]["id"]
@@ -508,7 +511,7 @@ def test_browser_keeps_drafts(tmp_path):
             "aria-label", "Staging · 0 in inbox"
         )
         stage.action(key, stage.row(key)["version"], "restore")
-        page.goto(ORIGIN + "/")
+        page.goto("/")
         expect(page.locator("#intakeCount")).to_have_text("1")
         expect(page.locator("#intakeMobile")).to_have_attribute(
             "aria-label", "Staging · 1 in inbox"
@@ -534,7 +537,7 @@ def test_browser_batch_review_and_filing(tmp_path):
         def drafts():
             return {r["name"]: r["draft"]["fields"] for r in stage.status()["items"]}
 
-        page.goto(ORIGIN + "/#staging")
+        page.goto("/#staging")
         expect(page.locator("#stRows")).to_contain_text("No matching arrivals")
         expect(page.locator("#stAll")).to_be_disabled()
         # One bad file is named and the rest of the batch still arrives.
@@ -706,7 +709,7 @@ def test_stale_approval_never_switches_to_the_next_arrival(tmp_path):
             path = tmp_path / f"Artist - {name}.wav"
             tone(path, frequency)
             upload(stage, path)
-        page.goto(ORIGIN + "/#staging")
+        page.goto("/#staging")
         expect(page.locator("#stRows input")).to_have_count(2)
         first, second = stage.status()["items"]
         page.locator("#stReview").click()

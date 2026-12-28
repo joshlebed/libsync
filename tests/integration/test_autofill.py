@@ -9,7 +9,7 @@ import pytest
 import requests
 from mutagen.mp3 import MP3
 from PIL import Image
-from test_hosted import HOST, ORIGIN, OWNER, running
+from test_hosted import HOST, OWNER, running
 from test_staging import AUTH, browser, field, media, session, tone, upload
 
 from libsync import autofill, catalog, cover_search
@@ -283,7 +283,7 @@ def test_browser_automatic_review(tmp_path, monkeypatch):
         f = tmp_path / "01 Artist - Song.wav"
         tone(f, 440)
         upload(stage, f)
-        p.goto(ORIGIN + "/#staging")
+        p.goto("/#staging")
         expect(p.locator("#stInspect")).to_contain_text("Metadata")
         before = stage.status()
         p.locator("#stFill").click()
@@ -423,7 +423,7 @@ def test_folder_art_and_offline_recovery(tmp_path, monkeypatch):
     Image.new("RGB", (420, 420), "red").save(one / "cover.jpg")
     Image.new("RGB", (420, 420), "green").save(two / "unrelated.jpg")
     with session(tmp_path) as (p, stage, errors):
-        p.goto(ORIGIN + "/#staging")
+        p.goto("/#staging")
         expect(p.locator("#stRows")).to_contain_text("No matching arrivals")
         p.locator("#stFolder").set_input_files(root)
         expect(p.locator("#stRows .stSuccess")).to_have_count(2)

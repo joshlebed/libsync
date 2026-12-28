@@ -10,6 +10,9 @@ on:
       - '.github/workflows/library-lab.yml'
       - 'pyproject.toml'
       - 'uv.lock'
+      - 'Makefile'
+      - 'deploy/**'
+      - 'scripts/check_full.py'
 
 permissions:
   contents: read
@@ -24,13 +27,12 @@ jobs:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v8.2.0
       - name: Install audio verifier
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg postgresql-17
       - name: Install test dependencies
         run: |
-          uv sync --locked --python 3.13 --all-extras
-          uv pip install playwright
+          uv sync --locked --python 3.13 --all-extras --group rehearsal
           uv pip check
-          .venv/bin/playwright install --with-deps chromium
+          .venv/bin/playwright install --with-deps chromium webkit
       - name: Check the installed library, Soulseek and analysis tools
         run: |
           .venv/bin/libsync library --help
@@ -40,7 +42,4 @@ jobs:
           .venv/bin/python scripts/combined_analysis_viz.py --help
       - name: Test two libraries and rebuild PostgreSQL from the second one
         run: |
-          export LIBSYNC_PG_BIN="$(pg_config --bindir)"
-          test -x "$LIBSYNC_PG_BIN/initdb"
-          export LIBSYNC_BROWSER_TEST=1
-          .venv/bin/pytest -q
+          LIBSYNC_PG_BIN=/usr/lib/postgresql/17/bin make check-full
