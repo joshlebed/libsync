@@ -205,6 +205,12 @@ and local recovery blob. The worker rechecks the approval, receipt, catalog
 revision, hub MP3 and original bytes. A changed file or stale request blocks
 cleanup. Refresh for the outcome. Never infer cleanup from an import alone.
 
+A worker restart cancels outstanding confirmations. A blocked attempt requires
+a fresh review. A partial attempt means the inbox path was absent and the
+original intake copy still matched. Inspect the paths before separately
+confirming removal of that remaining copy. A reused path or an uncertain
+outcome requires investigation. Never resubmit a stored request.
+
 A server download has two eligible copies, the inbox file and private
 intake copy. For browser uploads only the intake copy can be removed. The
 browser cannot delete your own local files or a ZIP. A removed lossless
@@ -216,6 +222,13 @@ Portable catalog archives recover approved tracks, their metadata and
 playlists. They exclude pending intake, device coordination and working
 originals. Keep native backups and XML checkpoints separately. Do not
 point a restored hub at a live worker inbox during recovery tests.
+
+A successful batch publishes one revision and all its receipts together.
+After a lost reply the panel checks the original batch ID, revision and
+selection. If it cannot confirm the exact result, refresh before reviewing
+again. A recovery warning means the hub cannot prove the approval from the
+catalog and stored receipt together. Keep the original. See the
+[recovery procedure](recovery.md).
 
 ## Test without a real library
 

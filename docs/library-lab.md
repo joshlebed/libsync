@@ -80,8 +80,9 @@ edit blocks recovery, preserve both files and inspect the job before retrying.
 Use `restore REVISION` from a clean, current client to publish an older
 snapshot as a new revision. Add `--track UUID` to restore one track from
 that revision. This restores the full track record. For one field, set the
-previous value with `tag`. To undo the most recent batch, restore the preceding
-revision. Review later edits before reverting multiple revisions.
+previous value with `tag`. System tags, source identity and filing require the owning operation.
+The server verifies a requested restore against its history. It refuses
+a removal that would strand published prep. Check later edits before restoring.
 
 To simulate server loss, stop the demo hub and rebuild in a new directory.
 
@@ -93,9 +94,13 @@ python -m libsync.hub --root "$scratch/recovered" --restore "$scratch/second/bac
 python -m libsync.hub --root "$scratch/recovered" --port 18787
 ```
 
+The portable restore is read-only. Follow the [recovery guide](recovery.md)
+to inspect it. Use a fresh store for another rehearsal.
+
 ## Automated rehearsal
 
-Run `uv sync --locked --all-extras --group rehearsal` and
+Install Node.js 22 or later. Run `npm ci --ignore-scripts`,
+`uv sync --locked --all-extras --group rehearsal` and
 `.venv/bin/playwright install chromium webkit`. Install PostgreSQL 17 tools,
 OpenSSL and FFmpeg with libmp3lame. Set `LIBSYNC_PG_BIN` if pg_config
 is missing or points at another installation. With system Chrome,

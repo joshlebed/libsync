@@ -139,11 +139,10 @@ uv run pre-commit run --all-files
 
 #### Type Checking
 
-We use mypy for static type checking:
-
-```bash
-uv run mypy src/
-```
+`make check-style` runs strict mypy on the new record, draft and durable
+file modules. Expand the checked list as boundaries become typed. Older
+modules still have diagnostics. The full check also type-checks the browser
+draft state model and runs its Node tests. See the [rehearsal setup](docs/library-lab.md#automated-rehearsal).
 
 ### Project Structure
 
