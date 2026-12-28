@@ -108,11 +108,17 @@ class Handler(BaseHTTPRequestHandler):
                     if len(raw) != size:
                         raise ValueError("Incomplete upload")
                     return self.respond(200, capture(client, raw))
-                if self.path == "/api/rekordbox/export":
+                if self.path in ("/api/rekordbox/export", "/api/rekordbox/inspect"):
                     size = int(self.headers["Content-Length"])
                     if not 0 < size <= MAX_XML:
                         raise ValueError("Choose an XML export up to 64 MB.")
-                    return self.respond(200, self.server.native.observe(self.rfile.read(size)))
+                    raw = self.rfile.read(size)
+                    if len(raw) != size:
+                        raise ValueError("Incomplete XML upload")
+                    result = self.server.native.observe(raw)
+                    if self.path.endswith("/inspect"):
+                        result["snapshot"] = capture(client, raw)
+                    return self.respond(200, result)
             if (
                 self.headers.get("X-libsync") != "1"
                 or self.headers.get_content_type() != "application/json"

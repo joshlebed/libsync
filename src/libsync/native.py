@@ -16,11 +16,11 @@ from libsync.exchange import (
     inspect_export,
     normalized,
     observation_diff,
-    package,
     parse_export,
     playlist_key,
 )
 from libsync.hub import DIGEST
+from libsync.import_jobs import Imports
 from libsync.prep import receipt_current, same_observation
 
 
@@ -62,6 +62,7 @@ class Native:
         self.pending = None
         self.plan = None
         self.out = None
+        self.imports = Imports(self.root)
         # None means no local observation this session. An empty dict means none matched.
         self.inspected = None
 
@@ -89,6 +90,15 @@ class Native:
         records = []
         here = data["device"]
         synced = data["state"] == state
+        warning = ""
+        try:
+            resume, batch = self.imports.describe(here, state, ledger)
+        except (OSError, ValueError, KeyError, TypeError):
+            resume = batch = None
+            warning = (
+                "Last batch failed its integrity check. Do not import it. Inspect a fresh export."
+            )
+        self.out = Path(batch["directory"]) if batch else None
         baseline = hashlib.sha256(self.baseline).hexdigest() if self.baseline else ""
         for uid, t in sorted(
             approved(state).items(),
@@ -166,6 +176,10 @@ class Native:
             entries=records,
             baseline=baseline,
             package=self.out.name if self.out else "",
+            recovery=resume if synced and self.baseline is None else None,
+            importWarning=warning,
+            batchIds=list(batch["tracks"]) if batch else [],
+            needsImport=bool(batch and (batch["new"] or batch["playlists"])),
             canOffer=bool(
                 baseline
                 and synced
@@ -425,21 +439,24 @@ class Native:
         preview = getattr(self.client, "_preview", None)
         if not preview or token != preview[0]:
             raise ValueError("Sync preview changed")
+        self._secure()
+        with self.client.locked():
+            key = self.imports.begin(data["device"], state, ledger, ids, self.baseline)
         self.pending = self.plan = None
         if remote != data["state"] or preview[3]:
             self.client.apply(token, {i["id"]: i["default"] for i in preview[3]})
         if self.client.read()["state"] != state:
             raise ValueError("Library changed during sync")
-        self._current(body)
+        return self._finish_import(body, key)
+
+    def _finish_import(self, body, key):
         self._secure()
-        result = package(
-            state,
-            self.client.music,
-            list(ids),
-            self.root,
-            baseline=self.baseline,
-            handoff=ledger["published"],
-        )
+        with self.client.locked():
+            data, state, ledger = self._current(body)
+            if data["state"] != state or data["tags"]:
+                raise ValueError("Sync and review this import again.")
+            self.client._check_folder(data)
+            result = self.imports.finish(key, data["device"], state, ledger, self.client.music)
         self.out = Path(result["directory"])
         if result["new"] or result["playlists"]:
             # Do not prepare a second set of additions against the pre-import XML.
@@ -458,6 +475,10 @@ class Native:
                 ):
                     raise ValueError("Inspect a fresh native XML before preparing the batch.")
                 return self._download_plan(body)
+            if action == "resumeImport":
+                if self.baseline is not None:
+                    raise ValueError("New inspection available. Preview again.")
+                return self._finish_import(body, body.get("key"))
             if action == "prepare":
                 return self._apply(body)
             if (
@@ -468,6 +489,10 @@ class Native:
                 and self.out.parent == self.root
                 and not self.out.is_symlink()
             ):
+                data, state, ledger = self._current(body)
+                _, batch = self.imports.describe(data["device"], state, ledger)
+                if not batch or Path(batch["directory"]) != self.out:
+                    raise ValueError("The import package changed")
                 subprocess.run(["/usr/bin/open", str(self.out)], check=True, timeout=10)
                 return {}
             if action in ("verify", "accept"):

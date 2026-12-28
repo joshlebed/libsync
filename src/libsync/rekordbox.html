@@ -68,6 +68,7 @@ summary { cursor:pointer; color:var(--accent) }
     <h2>1 · Inspect a fresh collection export</h2>
     <p>In Rekordbox, export your collection in XML format. Choose that file here before preparing a batch, then repeat after import or any prep edits. Your full XML stays on this Mac.</p>
     <div class="line"><input type="file" accept=".xml" id="xml" hidden><button id="choose">Choose Rekordbox XML</button><small id="baseline"></small></div>
+    <label><input type="checkbox" id="fullScan"> Also scan files and refresh <a href="/library-state" target="_blank" rel="noreferrer">Library State ↗</a> with this export</label>
     <div id="report"></div>
   </section>
   <section id="batch" hidden><h2>2 · Prepare on this Mac</h2>
@@ -113,7 +114,7 @@ async function run(fn){
 }
 async function api(name,params={},xml){
   const {revision,hub,generation,baseline}=state;
-  const res=await fetch('/api/rekordbox'+(xml?'/export':''),{method:'POST',headers:{
+  const res=await fetch('/api/rekordbox'+(xml?($('fullScan').checked?'/inspect':'/export'):''),{method:'POST',headers:{
     'X-libsync':'1','Content-Type':xml?'application/xml':'application/json'
   },body:xml||JSON.stringify({action:name,revision,hub,generation,baseline,...params})});
   const data=await res.json();
@@ -236,7 +237,13 @@ async function refresh(scan=null){
   const tracks=$('tracks');tracks.replaceChildren();
   const last=$('lastBatch');
   last.replaceChildren();
-  if(state.package)last.append(line(el('small','Last batch · '+state.package),finder()));
+  if(state.importWarning)last.append(el('p',state.importWarning,'bad'));
+  if(state.recovery)last.append(line(el('p','Interrupted batch · '+state.recovery.count+' tracks already synced.'),
+    action('Finish building package',async()=>{await api('resumeImport',{key:state.recovery.key});await refresh();})));
+  if(state.package){
+    last.append(line(el('small','Last batch · '+state.batchIds.length+' tracks'),finder()));
+    if(state.needsImport)last.append(el('p','Import only once. If you already imported, check a new collection export.'));
+  }
   $('handoffHint').textContent=mine&&state.entries.some(e=>e.source)&&!state.canOffer?
     'Sync and publish every previously verified track from one fresh export before offering a handoff.':'';
   $('native').parentElement.hidden=!(mine&&state.entries.some(e=>e.source)||state.offered&&state.offered!==state.device);
@@ -305,6 +312,11 @@ async function inspect(file){
   note('');
   const r=$('report'),o=observation;
   r.replaceChildren(el('p',o.total+' native tracks · '+o.playlists+' playlists · '+o.valid.length+' verified matches'));
+  if(o.snapshot)r.append(el('p',o.snapshot.files+' files scanned · Library State refreshed','good'));
+  if(state.batchIds.length){
+    const matched=state.batchIds.filter(uid=>o.valid.includes(uid)).length;
+    r.append(el('p',matched===state.batchIds.length?'Last batch verified · no additions needed.':matched+' of '+state.batchIds.length+' last batch tracks match. Review differences before importing.',matched===state.batchIds.length?'good':'bad'));
+  }
   if(o.diff){
     const d=o.diff;
     r.append(el('p',d.added.length+' added · '+d.missing.length+' missing · '+d.changed.length+' changed · '+d.playlists.length+' changed playlists'));

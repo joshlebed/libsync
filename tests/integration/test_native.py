@@ -259,7 +259,11 @@ def test_assisted_browser_roundtrip(tmp_path):
                 folder = next((n.root / "rekordbox").glob("review-*"))
                 doc = ET.fromstring((folder / "libsync.xml").read_bytes())
                 doc.find("PRODUCT").set("Name", "rekordbox")
+                page.locator("#fullScan").check()
                 inspect(ET.tostring(doc))
+                expect(page.locator("#report")).to_contain_text("Library State refreshed")
+                expect(page.locator("#report")).to_contain_text("no additions needed")
+                page.locator("#fullScan").uncheck()
                 page.get_by_text("Publish verified matches", exact=True).click()
                 expect(page.locator("#tracks")).to_contain_text("Verified")
                 receipt = hub.state()["tracks"][uid]["tags"]["receipt"]
@@ -394,3 +398,42 @@ def test_signoff_follows_one_track_and_the_latest_native_export(tmp_path):
                     checks=checks,
                 )
             )
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg unavailable")
+def test_interrupted_package_resume_and_integrity(tmp_path, monkeypatch):
+    from libsync import import_jobs
+
+    hub = Hub(tmp_path / "hub")
+    _, uid = library(hub, tmp_path)
+    with running(catalog.serve(hub, "private")) as port:
+        initialize(tmp_path / "client", "one", port)
+        n = Native(Client(tmp_path / "client", "private"))
+        move(n, "claim")
+        n.observe(EMPTY)
+        plan = move(n, "plan", ids=[uid])
+
+        def interrupt(*args, **kwargs):
+            raise OSError("interrupted")
+
+        with monkeypatch.context() as m:
+            m.setattr(import_jobs, "package", interrupt)
+            with pytest.raises(OSError):
+                move(n, "prepare", token=plan["token"])
+        n = Native(Client(tmp_path / "client", "private"))
+        resume = n.status()["recovery"]
+        assert resume["count"] == 1
+        before = n.client.read()
+        with pytest.raises(ValueError):
+            move(n, "resumeImport", key="wrong")
+        out = move(n, "resumeImport", key=resume["key"])
+        path = Path(out["directory"])
+        assert n.client.read() == before and uid in out["new"]
+        n = Native(n.client)
+        assert n.status()["package"] == path.name
+        assert move(n, "resumeImport", key=resume["key"]) == out
+        assert list(n.root.glob("review-*")) == [path]
+        (path / "libsync.xml").write_text("changed")
+        assert not n.status()["package"] and n.status()["importWarning"]
+        with pytest.raises(ValueError):
+            move(n, "resumeImport", key=resume["key"])
