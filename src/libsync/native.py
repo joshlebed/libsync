@@ -9,6 +9,7 @@ import threading
 import time
 from pathlib import Path
 
+from libsync import performance
 from libsync.durable import publish
 from libsync.exchange import (
     INBOX,
@@ -132,6 +133,17 @@ class Native:
                         and native.get("signoff")
                         and local == t
                         and ledger["active"] == here
+                    ),
+                    trials=performance.report(ledger, here, uid, native)
+                    if current and ledger["active"] == here
+                    else {},
+                    canTest=bool(
+                        current
+                        and synced
+                        and baseline
+                        and native["xml"] == baseline
+                        and ledger["active"] == here
+                        and t["tags"]["prep"] == "filed"
                     ),
                     canCheck=bool(
                         current
@@ -500,7 +512,7 @@ class Native:
                     raise ValueError("Inspect a fresh native export first.")
                 return self._publish(body, action)
             data, state, ledger = self._current(body)
-            if action in ("offer", "cleanup", "check") and body.get("baseline") != (
+            if action in ("offer", "cleanup", "check", "trial") and body.get("baseline") != (
                 hashlib.sha256(self.baseline).hexdigest() if self.baseline else ""
             ):
                 raise ValueError("The inspected export changed. Refresh and review the tracks.")
@@ -537,7 +549,37 @@ class Native:
                     xml=hashlib.sha256(self.baseline).hexdigest(),
                 )
                 return self.client.request("POST", "/prep/cleanup", json=job).json()
-            if action == "check":
+            if action == "trial":
+                uid = body.get("uid")
+                receipt = ledger["devices"].get(data["device"], {}).get(uid)
+                if (
+                    data["state"] != state
+                    or not self.baseline
+                    or not receipt
+                    or receipt["xml"] != body["baseline"]
+                    or not self._matches_export(uid, receipt)
+                ):
+                    raise ValueError("Inspect and publish a fresh matching export before testing")
+                self.client._check_folder(data)
+                track = state["tracks"][uid]
+                for path in (
+                    self.client.music / track["name"],
+                    self.client.root / "blobs" / track["sha256"],
+                ):
+                    if path.is_symlink() or digest(path) != track["sha256"]:
+                        raise ValueError("Local audio or recovery copy changed")
+                self._submit(
+                    data,
+                    state,
+                    ledger,
+                    action,
+                    uid=uid,
+                    xml=receipt["xml"],
+                    test=body.get("test"),
+                    confirmed=body.get("confirmed"),
+                    restart=body.get("restart"),
+                )
+            elif action == "check":
                 uid = body.get("uid")
                 if uid not in approved(state) or data["state"] != state:
                     raise ValueError("Sync before checking prep.")
@@ -563,6 +605,14 @@ class Native:
                     for uid, r in ledger["published"].items()
                 ):
                     raise ValueError("Verify all published tracks from this export before handoff.")
+                self.client._check_folder(data)
+                for uid in ledger["published"]:
+                    track = state["tracks"][uid]
+                    path = self.client.music / track["name"]
+                    if path.is_symlink() or digest(path) != track["sha256"]:
+                        raise ValueError(
+                            "Working audio changed before handoff. Sync and inspect again."
+                        )
                 self._submit(data, state, ledger, action, checkpoint=checkpoint)
             else:
                 raise ValueError("Check native backup and current device first.")

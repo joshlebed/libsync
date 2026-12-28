@@ -437,3 +437,68 @@ def test_interrupted_package_resume_and_integrity(tmp_path, monkeypatch):
         assert not n.status()["package"] and n.status()["importWarning"]
         with pytest.raises(ValueError):
             move(n, "resumeImport", key=resume["key"])
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg unavailable")
+def test_hardware_evidence_belongs_to_signed_version_and_device(tmp_path):
+    hub = Hub(tmp_path / "hub")
+    stage, uid = library(hub, tmp_path)
+    stage.file_batch(stage.filing(1, [dict(uid=uid, playlists=[["Night"]])])["token"])
+    checks = dict.fromkeys(("metadata", "spotify", "grid", "marks", "listen", "players"), True)
+    with running(catalog.serve(hub, "private")) as port:
+        for name in ("one", "two"):
+            initialize(tmp_path / name, name, port)
+        n, b = [Native(Client(tmp_path / name, "private")) for name in ("one", "two")]
+        move(n, "claim")
+        doc = package_for(n, uid)
+        track = doc.find("COLLECTION/TRACK")
+        ET.SubElement(track, "TEMPO", Inizio="0", Bpm="122")
+        cue = ET.SubElement(track, "POSITION_MARK", Type="0", Start="3", Num="0")
+
+        def publish_test():
+            observation = n.observe(ET.tostring(doc))
+            move(n, "verify", token=observation["token"])
+
+        def test(target, confirmed=True):
+            move(n, "trial", uid=uid, test=target, confirmed=confirmed)
+
+        def status():
+            return n.status()["entries"][0]["trials"]
+
+        publish_test()
+        with pytest.raises(ValueError):
+            test("Offline playback")
+        move(n, "check", uid=uid, checks=checks)
+        with pytest.raises(ValueError):
+            test("CDJ-2000NXS")
+        with pytest.raises(ValueError):
+            test("Offline playback", False)
+        test("Offline playback")
+        for model in ("CDJ-2000NXS", "CDJ-3000"):
+            test(model)
+        assert len(status()["checks"]) == 3
+        with pytest.raises(ValueError):
+            test("USB cue return")
+        cue.set("Start", "6")
+        publish_test()
+        assert not status()["checks"] and status()["canReturn"]
+        test("USB cue return")
+        assert status()["returned"] and not status()["canReturn"]
+        assert not n.status()["entries"][0]["ready"]
+        move(n, "check", uid=uid, checks=checks)
+        test("Offline playback")
+        file = next(n.client.music.iterdir())
+        original = file.read_bytes()
+        file.write_bytes(b"local edit")
+        with pytest.raises(ValueError, match="audio"):
+            test("CDJ-3000")
+        with pytest.raises(ValueError, match="audio"):
+            move(n, "offer", nativeChecked=True)
+        file.write_bytes(original)
+        move(n, "offer", nativeChecked=True)
+        incoming = package_for(b, uid)
+        claim = b.observe(ET.tostring(incoming))
+        move(b, "accept", token=claim["token"], nativeChecked=True)
+        received = b.status()["entries"][0]
+        assert not received["ready"] and not received["trials"]["checks"]
+        assert not received["trials"]["returned"]

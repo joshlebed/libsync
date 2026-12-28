@@ -190,6 +190,37 @@ function checklist(item,article){
   }));
   article.append(list);
 }
+function trials(item,article){
+  const report=item.trials;
+  if(!report?.checks)return;
+  const panel=el('details'), players=['CDJ-2000NXS','CDJ-3000'];
+  const done=players.filter(p=>report.checks[p]).length;
+  panel.append(el('summary','Offline and USB checks · '+done+' of 2 players'+(report.returned?' · Cue returned':'')));
+  if(report.returned)panel.append(el('p','Returned cue confirmed '+new Date(report.returned).toLocaleString()+'. Retest the updated export.','good'));
+  if(!item.canTest)panel.append(el('p','Inspect and publish a fresh export on this Mac first.'));
+  if(report.canReturn){
+    panel.open=true;
+    panel.append(el('p','Cues changed after both player checks. Confirm the change came back from the USB through Rekordbox. This resets player tests for the revised set.'));
+    if(item.canTest)panel.append(action('Confirm USB cue return',()=>{
+      if(confirm('I brought a changed cue from the tested USB into Rekordbox and verified it on this Mac.'))
+        return change('trial',{uid:item.uid,test:'USB cue return',confirmed:true});
+    }));
+  }
+  if(!item.ready)panel.append(el('p','Sign off this version to begin player checks.'));
+  else for(const test of ['Offline playback',...players]){
+    const result=report.checks[test];
+    if(result){panel.append(el('p',test+' checked '+new Date(result).toLocaleString(),'good'));continue;}
+    if(!item.canTest||test!=='Offline playback'&&!report.checks['Offline playback'])continue;
+    const message=test==='Offline playback'?'I played this track offline on this Mac, checked the cues, loop and beatgrid, and reconnected.':
+      'I played the spare USB on the '+test+' and checked artwork, waveform, playlists, beatgrid, loops, memory cues and '+(test===players[0]?'A–C hot cues and fallbacks.':'A–H hot cues.');
+    panel.append(line(action('Record '+test,()=>{
+      if(report.canReturn&&!confirm('Start over without confirming a USB cue return?'))return;
+      if(confirm(item.name+'\n'+message))return change('trial',{uid:item.uid,test,confirmed:true,restart:report.canReturn});
+    })));
+  }
+  if(done===2)panel.append(el('p','Change one cue on the spare USB, bring it back through Rekordbox, then inspect and publish the new XML here.'));
+  article.append(panel);
+}
 async function refresh(scan=null){
   const prev=state;
   state=await api('status');
@@ -257,6 +288,7 @@ async function refresh(scan=null){
     if(e.native&&e.verified&&!observation?.tracks[e.uid])article.append(el('p',e.segments+' tempo segments · '+e.marks+' marks · '+new Date(e.at).toLocaleString()));
     if(e.verified&&e.late.length&&!observation?.tracks[e.uid])article.append(el('p','Hot cues '+e.late.join(', ')+' need a fallback on the 2000NXS.','bad'));
     if(e.canCheck&&!e.ready)checklist(e,article);
+    if(e.prep==='filed')trials(e,article);
     if(state.staging&&e.verified&&e.prep!=='filed'){
       const file=el('a','File in Staging ↗');
       file.href=state.staging+'/'+encodeURIComponent(e.receipt);

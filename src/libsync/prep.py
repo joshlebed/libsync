@@ -4,6 +4,7 @@ import hashlib
 import json
 from datetime import UTC, datetime
 
+from libsync import performance
 from libsync.exchange import INBOX, playlist_key
 from libsync.hub import DIGEST, Problem
 
@@ -102,6 +103,19 @@ class Prep:
                     ):
                         raise ValueError("Verify a single fresh native export for handoff")
                 status.update(active="", offered=device)
+            elif action == "trial" and active == device and not pending:
+                uid = body["uid"]
+                track = state["tracks"][uid]
+                receipt = status["devices"][device][uid]
+                _validate(receipt, track)
+                if (
+                    receipt != status["published"][uid]
+                    or not receipt_current(receipt, track, state["revision"])
+                    or track["tags"]["prep"] != "filed"
+                    or not receipt.get("trackDigest")
+                ):
+                    raise ValueError("File and verify the current track first")
+                performance.record(status, device, uid, receipt, body, now)
             elif action == "check" and active == device and not pending:
                 uid = body["uid"]
                 track = state["tracks"][uid]
@@ -146,7 +160,8 @@ class Prep:
                         raise Problem(409, "Native track identity changed")
                     row.pop("signoff", None)
                     if (
-                        uid in old
+                        action == "verify"
+                        and uid in old
                         and old[uid].get("signoff")
                         and receipt_current(old[uid], state["tracks"][uid], state["revision"])
                         and same_observation(old[uid], row)
@@ -158,6 +173,8 @@ class Prep:
                         revision=state["revision"],
                         trackDigest=track_digest(state["tracks"][uid]),
                     )
+                if action == "accept":
+                    status.get("trials", {}).pop(device, None)
                 status["devices"][device] = {**old, **rows}
                 status["published"].update(rows)
                 status.update(active=device, offered="")
