@@ -256,16 +256,20 @@ async function refresh(scan=null){
       file.target='_blank';file.rel='noopener noreferrer';article.append(file);
     }
     if(e.cleanup&&e.cleanup!=='keep'){
-      const scope=e.fromServer?'server download and intake copy':'server intake copy only';
+      const info=e.cleanupDetail||{},partial=e.cleanup==='partial';
+      const scope=partial?'remaining intake copy only':e.fromServer?'server download and intake copy':'server intake copy only';
       const details=el('details'),waiting=e.cleanup==='after-verification';
       const status=waiting?(e.removable?'Review available':'Retained until verified and confirmed'):e.cleanup;
       details.append(el('summary','Lossless source · '+status,'secondary'),el('p',e.sourceName+' · '+scope));
-      details.open=e.removable||e.cleanup==='blocked';
+      const reason=e.cleanupIssue||info.reason;
+      if(reason)details.append(el('p',reason,'bad'));
+      for(const [target,result] of Object.entries(info.observed||{}))details.append(el('p',target+' · '+result));
+      details.open=e.removable||!!reason;
       article.append(details);
-      if(e.removable&&['after-verification','blocked'].includes(e.cleanup)){
-        details.append(line(action('Review permanent removal',()=>{
+      if(e.removable&&['after-verification','blocked','partial'].includes(e.cleanup)){
+        details.append(line(action(partial?'Review remaining copy':'Review permanent removal',()=>{
           if(confirm('Permanently delete '+e.sourceName+' ('+scope+')? The MP3 remains. Lossless audio cannot be recovered from it.'))
-            return change('cleanup',{uid:e.uid,confirmed:true});
+            return change('cleanup',{uid:e.uid,confirmed:true,retry:info.retry});
         })));
       }
     }

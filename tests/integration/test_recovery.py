@@ -214,3 +214,92 @@ def test_checkpoint_reopens_after_pointer_failure(tmp_path, monkeypatch):
         assert not n.status()["entries"][0]["removable"]
         n.observe(doc)
         assert (n.root / "last-verified.xml").read_bytes() == doc
+
+
+@pytest.mark.parametrize("reason", ["failure", "crash", "reused", "stale", "restart", "race"])
+def test_removal_requires_current_evidence(tmp_path, reason, monkeypatch):
+    from pathlib import Path
+
+    import test_native as native
+
+    from libsync import catalog
+    from libsync.cleanup import Cleanup
+
+    hub = Hub(tmp_path / "hub")
+    s, k = native.library(hub, tmp_path, "server")
+    worker = Cleanup(hub)
+    inbox = tmp_path / "Artist - Title.wav"
+    row = s.status()["items"][0]
+    original = s.root / row["id"] / "original"
+    with native.running(catalog.serve(hub, "test")) as port:
+        native.initialize(tmp_path / "client", "one", port)
+        n = native.Native(native.Client(tmp_path / "client", "test"))
+        native.move(n, "claim")
+        doc = native.ET.tostring(native.package_for(n, k))
+        native.move(n, "verify", token=n.observe(doc)["token"])
+        if reason == "stale":
+            with hub.write() as db:
+                db.execute(
+                    "UPDATE libsync_intake SET payload=?", (json.dumps({**row, "state": "review"}),)
+                )
+            entry = n.status()["entries"][0]
+            assert not entry["removable"] and entry["cleanupIssue"]
+            with pytest.raises(ValueError):
+                native.move(n, "cleanup", uid=k, confirmed=True)
+            assert not worker.process(tmp_path)
+            return
+        native.move(n, "cleanup", uid=k, confirmed=True)
+        if reason == "restart":
+            worker.recover(tmp_path)
+            assert not worker.process(tmp_path)
+            assert worker.status()[k] == "blocked" and inbox.exists() and original.exists()
+            return
+        if reason == "race":
+            from concurrent.futures import ThreadPoolExecutor
+
+            other = Cleanup(hub)
+            with ThreadPoolExecutor(2) as pool:
+                assert sorted(pool.map(lambda w: w.process(tmp_path), [worker, other])) == [
+                    False,
+                    True,
+                ]
+            assert worker.status()[k] == "removed"
+            return
+        unlink = Path.unlink
+
+        def stop(path, *a, **kw):
+            if path == original:
+                if reason == "crash":
+                    raise Interrupted()
+                raise OSError("fixture")
+            unlink(path, *a, **kw)
+
+        with monkeypatch.context() as m:
+            m.setattr(Path, "unlink", stop)
+            if reason == "crash":
+                with pytest.raises(Interrupted):
+                    worker.process(tmp_path)
+                assert worker.status()[k] == "checking"
+                worker = Cleanup(hub)
+                worker.recover(tmp_path)
+            else:
+                assert worker.process(tmp_path)
+        assert not inbox.exists() and original.exists()
+        assert not worker.process(tmp_path)
+        entry = n.status()["entries"][0]
+        assert entry["cleanup"] == "partial" and entry["removable"]
+        with pytest.raises(ValueError):
+            native.move(n, "cleanup", uid=k, confirmed=True)
+        if reason == "reused":
+            shutil.copyfile(original, inbox)
+        native.move(n, "cleanup", uid=k, confirmed=True, retry=entry["cleanupDetail"]["retry"])
+        assert worker.process(tmp_path)
+        if reason == "reused":
+            assert original.exists() and inbox.exists() and worker.status()[k] == "review"
+        else:
+            assert not original.exists() and worker.status()[k] == "removed"
+        assert hub.blob(row["approvedSha"]).is_file()
+
+
+class Interrupted(BaseException):
+    pass

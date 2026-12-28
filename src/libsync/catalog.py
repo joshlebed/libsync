@@ -244,9 +244,7 @@ class Catalog(_Handler):
             )
         if self.path == "/prep":
             if self.command == "GET":
-                return self._json(
-                    {**self.server.prep.status(), "cleanup": self.server.cleanup.status()}
-                )
+                return self._json(self.server.cleanup.ledger())
             if self.command == "POST":
                 size = self._length()
                 if size > 16 * 1024**2:

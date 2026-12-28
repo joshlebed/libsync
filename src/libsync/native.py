@@ -135,11 +135,15 @@ class Native:
                     segments=len(native["tempo"]) if native else 0,
                     at=native["at"] if native else "",
                     source=other and other["device"],
+                    cleanupIssue=ledger.get("cleanupIssues", {}).get(uid),
+                    cleanupDetail=ledger.get("cleanupDetails", {}).get(uid, {}),
                     cleanup=ledger.get("cleanup", {}).get(uid, t["tags"].get("cleanup")),
                     sourceName=t["tags"].get("sourceName", ""),
                     fromServer=t["tags"].get("sourceOrigin") == "server",
                     removable=bool(
                         current
+                        and uid not in ledger.get("cleanupIssues", {})
+                        and ledger.get("cleanup", {}).get(uid) in (None, "partial", "blocked")
                         and native["revision"] == state["revision"]
                         and not native.get("sourceReferenced", True)
                         and ledger["active"] == here
@@ -480,7 +484,8 @@ class Native:
                     or not self.baseline
                     or not self.inspected
                     or uid not in self.inspected
-                    or not body.get("confirmed")
+                    or body.get("confirmed") is not True
+                    or uid in ledger.get("cleanupIssues", {})
                 ):
                     raise ValueError("Verify the current export before cleanup")
                 track = state["tracks"][uid]
@@ -497,6 +502,7 @@ class Native:
                     revision=state["revision"],
                     generation=ledger["generation"],
                     source=track["tags"]["receipt"],
+                    retry=body.get("retry"),
                     sha256=track["sha256"],
                     name=track["tags"]["sourceName"],
                     device=data["device"],
