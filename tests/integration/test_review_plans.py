@@ -73,7 +73,9 @@ def test_restart_retag_both_macs_and_confirm(tmp_path, monkeypatch):
             assert (c.music / name).read_bytes() == h.blob(new["sha256"]).read_bytes()
             capture(c)
             if c == a:
-                assert any("beta" in x for x in run(h, "open", id=p["id"])["steps"][uid])
+                partial = run(h, "recheck", id=p["id"])
+                assert any("beta" in x for x in partial["steps"][uid])
+                assert run(Hub(h.root), "open", id=p["id"])["lastCheck"] == partial["lastCheck"]
         assert run(h, "verify", id=p["id"])["status"] == "verified"
         assert run(h, "inspect", uid=uid)["fields"]["year"]["kind"] == "unchanged"
         catalog.edit(h, dict(revision=2, ids=[uid], changes={"labels": ""}))
@@ -132,3 +134,51 @@ def test_endpoint(tmp_path):
                 == 403
             )
         assert requests.post(url, headers=headers, json={"action": "list"}).json() == {"plans": []}
+
+
+def test_all_targets_and_omitted_xml(tmp_path):
+    import xml.etree.ElementTree as ET
+
+    from libsync.library_state import dashboard
+
+    h = Hub(tmp_path / "hub")
+    _, uid = library(h, tmp_path)
+    server = catalog.serve(h, "secret")
+    with running(server):
+        client = client_for(tmp_path / "alpha", server)
+        name = h.state()["tracks"][uid]["name"]
+        capture(client, xml(client.music, name))
+        p = run(h, "preview", choices=[choice(run(h, "inspect", uid=uid), "all")])
+        approve(h, p)
+        preview = client.preview()
+        client.apply(preview["token"], {i["id"]: "server" for i in preview["items"]})
+        capture(client)
+        assert run(h, "verify", id=p["id"])["status"] == "waiting"
+        capture(client, xml(client.music, name, "1997"))
+        result = run(h, "verify", id=p["id"])
+        assert result["status"] == "verified"
+        assert {x["value"] for x in result["confirmed"][uid]["year"].values()} == {"1997"}
+        p = run(h, "preview", choices=[choice(run(h, "inspect", uid=uid), "native", value="")])
+        approve(h, p)
+        doc = ET.fromstring(xml(client.music, name))
+        del doc.find("COLLECTION/TRACK").attrib["Year"]
+        capture(client, ET.tostring(doc))
+        assert "cannot confirm clearing" in run(h, "verify", id=p["id"])["steps"][uid][0]
+        assert dashboard(h)["tracks"][0]["decisions"]["year"] == "possible removal"
+        capture(client, xml(client.music, name, ""))
+        assert run(h, "verify", id=p["id"])["status"] == "verified"
+        assert dashboard(h)["tracks"][0]["decisions"]["year"] == "unchanged"
+
+
+def test_changed_batch_or_missing_track_cannot_be_confirmed(tmp_path):
+    h = Hub(tmp_path / "hub")
+    _, uid = library(h, tmp_path)
+    t = run(h, "inspect", uid=uid)
+    p = run(h, "preview", choices=[choice(t)])
+    second = run(h, "preview", choices=[choice(t)])
+    approve(h, p)
+    with pytest.raises(Problem):
+        approve(h, second)
+    h.commit({**h.state(), "device": "other", "tracks": {}})
+    assert run(h, "verify", id=p["id"])["status"] == "waiting"
+    assert run(h, "close", id=p["id"], status="waiting")["status"] == "closed"

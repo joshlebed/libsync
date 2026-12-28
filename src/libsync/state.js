@@ -45,6 +45,7 @@ const diff = (t) => t.issues.filter((k) => k !== "unverified");
 const filters = {
   all: "All records",
   different: "Needs attention",
+  unresolved: "Unresolved fields",
   ...labels,
   unknown: "No XML evidence",
   unsigned: "No active sign-off",
@@ -170,6 +171,11 @@ function showDevice(d, index) {
 function categories(t) {
   const keys = ["all", ...t.issues];
   if (diff(t).length) keys.push("different");
+  if (
+    t.differences.some((k) => t.decisions?.[k] !== "unchanged") ||
+    Object.values(t.decisions || {}).some((x) => x !== "unchanged")
+  )
+    keys.push("unresolved");
   if (!t.copies.length || t.copies.some((c) => c.registration === "unknown"))
     keys.push("unknown");
   if (t.copies.some((c) => c.tags?.art === "")) keys.push("noArt");

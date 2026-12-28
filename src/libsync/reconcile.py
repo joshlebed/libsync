@@ -125,7 +125,12 @@ def review(track, devices, revision, history):
             sources=sources, base=base, **classify(key, base.get("sources"), sources)
         )
     bindings = {
-        d["device"]: dict(scan=d["at"], file=c["bytes"], xml=d["xml"], checkpoint=d["checkpoint"])
+        d["device"]: dict(
+            scan=d["at"],
+            file=c["bytes"],
+            xml={k: d["xml"][k] for k in ("at", "revision", "sha256")} if d["xml"] else None,
+            checkpoint=d["checkpoint"],
+        )
         for d, c in zip(devices, track["copies"], strict=True)
     }
     stamp = track_digest([revision, track["uid"], track["name"], track["sha256"], bindings, fields])

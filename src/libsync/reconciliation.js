@@ -277,13 +277,28 @@ const reviewUI = (() => {
           time(p.created),
       ),
     );
+    if (p.lastCheck)
+      body.append(
+        el(
+          "p",
+          "Last saved check · " +
+            time(p.lastCheck.at) +
+            " · r" +
+            p.lastCheck.revision,
+        ),
+      );
     const pending = Object.values(p.steps || {}).flat();
     for (const [uid, t] of Object.entries(p.tracks)) {
       const box = el("section");
       box.append(el("b", t.name));
       for (const c of p.choices.filter((c) => c.uid === uid)) {
         const item = decision(c, "Review");
-        evidence(item, t.fields[c.field]);
+        const row = t.fields[c.field];
+        if (p.confirmed) {
+          const add = table(item, ["Source", "Reviewed", "Confirmed"]);
+          for (const [s, r] of Object.entries(row.sources))
+            add([s, reading(r), reading(p.confirmed[uid][c.field][s])]);
+        } else evidence(item, row);
         box.append(item);
       }
       if (p.steps?.[uid])
@@ -326,10 +341,16 @@ const reviewUI = (() => {
           ),
         );
       actions.append(
-        button("Recheck targets", open),
+        button("Recheck targets", async () =>
+          showPlan(await send("recheck", { id: p.id })),
+        ),
         button(
           "Confirm verified values",
-          async () => showPlan(await send("verify", { id: p.id })),
+          async () => {
+            const plan = await send("verify", { id: p.id });
+            await load();
+            showPlan(plan);
+          },
           true,
         ),
       );

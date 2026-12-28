@@ -58,6 +58,10 @@ class Imports:
         if index.is_symlink() or not index.is_file():
             raise ValueError("Incomplete import package")
         expected = json.loads(index.read_bytes())
+        if not isinstance(expected, dict) or set(expected) | {"checksums.json"} != {
+            p.name for p in out.iterdir() if p.name != ".DS_Store"
+        }:
+            raise ValueError("Unexpected import files")
         for name, sha in expected.items():
             file = out / name
             if file.parent != out or file.is_symlink() or not file.is_file() or digest(file) != sha:
@@ -78,6 +82,8 @@ class Imports:
         if job["revision"] != state["revision"] or job["generation"] != ledger["generation"]:
             return None, None
         out = self.root / ("review-" + key)
+        if out.is_symlink():
+            raise ValueError("Unsafe import package")
         if not out.exists():
             return dict(key=key, count=len(job["ids"])), None
         return None, self._result(out)

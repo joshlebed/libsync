@@ -184,16 +184,13 @@ def _approve(hub, key, digest):
         return _save(hub, db, plan)
 
 
-def _progress(plan, state, tracks):
+def _progress(plan, tracks):
     """Re-read every target. Never replay a write to recover an uncertain outcome."""
     steps = {}
     for uid, target in plan["targets"].items():
         track = tracks[uid]
         before = plan["tracks"][uid]
         steps[uid] = pending = []
-        if track_digest(state["tracks"][uid]) != target["fingerprint"]:
-            pending.append("Catalog entry changed. Close and review again.")
-            continue
         for name, prior in before["devices"].items():
             device = track["devices"].get(name)
             if not device:
@@ -238,15 +235,17 @@ def _progress(plan, state, tracks):
                         name = source.removeprefix("XML · ")
                         if track["devices"][name]["xml"] == before["devices"][name]["xml"]:
                             pending.append(source + " · inspect a new export")
-                    if (new["value"] or "") != wanted:
+                    if native and new["status"] == "absent" and not wanted:
+                        pending.append(source + " · XML cannot confirm clearing " + key)
+                    elif (new["value"] or "") != wanted:
                         pending.append(source + " · check " + key)
                 elif source != "catalog" and new != old:
                     pending.append(source + " · unexpected edit to " + key)
     return steps
 
 
-def _verify(hub, key, confirm):
-    with hub.write() if confirm else hub.snapshot() as db:
+def _verify(hub, key, action):
+    with hub.snapshot() if action == "open" else hub.write() as db:
         plan = _get(hub, db, key)
         if plan["status"] != "waiting":
             return plan
@@ -264,8 +263,16 @@ def _verify(hub, key, confirm):
                 },
             )
         state, _, tracks = _context(hub, db, set(plan["tracks"]))
-        steps = _progress(plan, state, tracks)
-        if not confirm or any(steps.values()):
+        steps = _progress(plan, tracks)
+        evidence = {uid: t["devices"] for uid, t in tracks.items()}
+        if action == "open":
+            return dict(plan, steps=steps)
+        # A saved partial check survives a lost cache or restart. Always re-read on resume.
+        plan["lastCheck"] = dict(
+            at=now(), revision=state["revision"], steps=steps, devices=evidence
+        )
+        if action == "recheck" or any(steps.values()):
+            _save(hub, db, plan)
             return dict(plan, steps=steps)
         for choice in plan["choices"]:
             uid, key = choice["uid"], choice["field"]
@@ -291,7 +298,10 @@ def _verify(hub, key, confirm):
             status="verified",
             verified=now(),
             verifiedRevision=state["revision"],
-            verifiedDevices={uid: t["devices"] for uid, t in tracks.items()},
+            confirmed={
+                uid: {key: t["fields"][key]["sources"] for key in plan["tracks"][uid]["fields"]}
+                for uid, t in tracks.items()
+            },
         )
         return _save(hub, db, plan)
 
@@ -318,8 +328,8 @@ def dispatch(hub, body):
         return _preview(hub, body.get("choices"))
     if action == "approve":
         return _approve(hub, key, body.get("digest"))
-    if action in ("open", "verify"):
-        return _verify(hub, key, action == "verify")
+    if action in ("open", "recheck", "verify"):
+        return _verify(hub, key, action)
     if action == "close":
         with hub.write() as db:
             plan = _get(hub, db, key)

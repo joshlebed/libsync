@@ -61,8 +61,15 @@ if host := os.environ.get("LIBSYNC_WEB_HOST"):
     check = Request("http://127.0.0.1:8790/library-state",
                     headers={"Host": host, "Tailscale-User-Login": os.environ["LIBSYNC_WEB_OWNER"]})
     with urlopen(check, timeout=10) as response:
-        assert b"Library State" in response.read()
-    print("✓ Library State available")
+        page = response.read()
+        assert b"Library State" in page and b"Reconcile fields" in page
+    check = Request("http://127.0.0.1:8790/reconcile", data=b'{"action":"list"}',
+                    headers={"Host": host, "Origin": "https://" + host, "X-libsync": "1",
+                             "Content-Type": "application/json",
+                             "Tailscale-User-Login": os.environ["LIBSYNC_WEB_OWNER"]})
+    with urlopen(check, timeout=10) as response:
+        assert isinstance(json.load(response)["plans"], list)
+    print("✓ Library State available · decision history readable")
 PY
 if [ -f "$store/soulseek/api-key" ]; then
     compose exec -T cleanup python -B - <<'PY'
