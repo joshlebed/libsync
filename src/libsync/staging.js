@@ -1051,7 +1051,14 @@ function stagingPanel(){
     message('Verifying batch…');
     const filing=review.filing,n=review.changes.length;
     let result;
-    try{result=await api(filing?'file':'commit',{token:review.token});}
+    try{
+      try{result=await api(filing?'file':'commit',{token:review.token});}
+      catch(error){
+        if(filing||!review.batch||(!error.offline&&error.status!==409))throw error;
+        try{result=await api('outcome',{batch:review.batch,revision:review.revision,ids:review.changes.map(c=>c.id)});}
+        catch{throw error;}
+      }
+    }
     catch(e){
       if(e.status!==409)throw e;
       // Never approve a preview the reviewer has not seen. Show what it is now.

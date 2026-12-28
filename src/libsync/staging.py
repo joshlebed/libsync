@@ -219,28 +219,61 @@ class Staging:
                 )
             )
 
-    def _rows(self):
-        with self.hub._db() as db:
-            query = "SELECT id,payload FROM libsync_intake WHERE hub=?"
-            rows = db.execute(query.replace("?", "%s") if self.hub.dsn else query, (self.hub.id,))
-            return {k: json.loads(data) for k, data in rows}
+    def _rows(self, ids=None, *, db=None, lock=False):
+        if db is None:
+            with self.hub._db() as conn:
+                return self._rows(ids, db=conn)
+        query = "SELECT id,payload FROM libsync_intake WHERE hub=?"
+        args = [self.hub.id]
+        if ids is not None:
+            if not ids:
+                return {}
+            if any(not isinstance(k, str) or not DIGEST.fullmatch(k) for k in ids):
+                raise ValueError("Invalid receipt ID")
+            query += " AND id IN (" + ",".join("?" for _ in ids) + ")"
+            args.extend(ids)
+        if lock and self.hub.dsn:
+            query += " ORDER BY id FOR UPDATE"
+        rows = db.execute(query.replace("?", "%s") if self.hub.dsn else query, tuple(args))
+        return {k: json.loads(raw) for k, raw in rows}
 
     def _save(self, row, *, db=None):
         if db is None:
-            with self.hub._db() as conn:
+            with self.hub.write() as conn:
                 return self._save(row, db=conn)
-        row["version"] = row.get("version", 0) + 1
-        query = """INSERT INTO libsync_intake (hub,id,payload) VALUES(?,?,?)
-                 ON CONFLICT(hub,id) DO UPDATE SET payload=excluded.payload"""
-        db.execute(
-            query.replace("?", "%s") if self.hub.dsn else query,
-            (self.hub.id, row["id"], _json(row)),
-        )
+        key = row["id"]
+        version = row.get("version", 0)
+        old = self._rows([key], db=db, lock=True).get(key)
+        if (old is None and version != 0) or (old is not None and old["version"] != version):
+            raise Problem(409, "This item changed on another device. Refresh staging.")
+        if row["state"] != "admitted" and key in self._admissions(db):
+            raise Problem(409, "This source has already been published. Review its receipt.")
+        updated = {**row, "version": version + 1}
+        if old is None:
+            sql = "INSERT INTO libsync_intake (payload,hub,id) VALUES(?,?,?) ON CONFLICT DO NOTHING"
+        else:
+            sql = "UPDATE libsync_intake SET payload=? WHERE hub=? AND id=?"
+        if (
+            db.execute(
+                sql.replace("?", "%s") if self.hub.dsn else sql, (_json(updated), self.hub.id, key)
+            ).rowcount
+            != 1
+        ):
+            raise Problem(409, "Intake changed. Refresh staging.")
+        row.update(updated)
+
+    def _admissions(self, db):
+        revision = db.execute("SELECT MAX(revision) FROM libsync_revisions").fetchone()[0]
+        cached = getattr(self, "_published", None)
+        if cached is None or cached[0] != revision:
+            cached = (revision, self._managed(self.hub._state(db, revision)))
+            self._published = cached
+        return cached[1]
 
     def row(self, key, version=None):
         if not isinstance(key, str) or not DIGEST.fullmatch(key):
             raise ValueError
-        row = self._rows().get(key)
+        row = self._rows([key]).get(key)
         if not row:
             raise Problem(404, "Staging item unavailable")
         if version is not None and (type(version) is not int or row["version"] != version):
@@ -274,7 +307,7 @@ class Staging:
                 ):
                     raise ValueError("File changed during transfer")
             with self.lock:
-                prior = self._rows().get(key)
+                prior = self._rows([key]).get(key)
                 if prior:
                     return {"id": key, "duplicate": True, "name": prior["name"]}
                 folder = self.root / key
@@ -621,10 +654,11 @@ class Staging:
                 "warning": self.last_error,
             }
 
-    def _review(self, picks, state):
+    def _review(self, picks, state, rows=None):
         if not isinstance(picks, list) or not 1 <= len(picks) <= MAX_BATCH:
             raise ValueError("Select 1–100 tracks")
-        rows = self._rows()
+        if rows is None:
+            rows = self._rows([pick["id"] for pick in picks])
         seen = set()
         names = set()
         audio_keys = {}
@@ -711,75 +745,102 @@ class Staging:
             self.reviews = {k: v for k, v in self.reviews.items() if v[0] > time.monotonic()}
             if len(self.reviews) > 64:
                 self.reviews.pop(next(iter(self.reviews)))
-            self.reviews[token] = (time.monotonic() + 1800, state["revision"], picks, diff)
-            return dict(token=token, revision=state["revision"], changes=diff)
+            batch = str(uuid4())
+            self.reviews[token] = (time.monotonic() + 1800, state["revision"], picks, diff, batch)
+            return dict(token=token, revision=state["revision"], changes=diff, batch=batch)
 
     def commit(self, token):
         with self.lock:
             review = self.reviews.pop(token, None)
             if not review or review[0] < time.monotonic():
                 raise Problem(409, "Review the batch again")
-            _, revision, picks, diff = review
+            _, revision, picks, diff, batch = review
             state = self.hub.state()
             if revision != state["revision"] or self._review(picks, state) != diff:
                 raise Problem(409, "Selection changed. Review the batch again.")
-            rows = self._rows()
-            batch = str(uuid4())
-            added = {}
-            for entry in diff:
-                row = rows[entry["id"]]
-                meta = row["meta"]
-                folder = self.root / row["id"]
-                art = entry["art"]
-                image = None
-                if art == "normalize":
-                    image = (folder / "front.jpg").read_bytes()
-                    if hashlib.sha256(image).hexdigest() != meta["cover"]:
-                        raise ValueError("Cover changed")
-                if art == "replace":
-                    image = (folder / "replacement.jpg").read_bytes()
-                    if hashlib.sha256(image).hexdigest() != row["replacement"]:
-                        raise ValueError("Cover changed")
-                with tempfile.TemporaryDirectory(dir=folder) as d:
-                    out = Path(d) / "ready.mp3"
-                    sha = audio.render(
-                        folder / "preview.mp3",
-                        out,
-                        meta,
-                        entry["fields"],
-                        image,
-                        remove_art=art == "remove",
-                    )
-                    with out.open("rb") as f:
-                        self.hub.upload(sha, f, out.stat().st_size)
-                uid = added[row["id"]] = str(uuid4())
-                tags = dict(
+            keys = [p["id"] for p in picks]
+            rows = self._rows(keys)
+        added = {}
+        for entry in diff:
+            row = rows[entry["id"]]
+            meta = row["meta"]
+            folder = self.root / row["id"]
+            art = entry["art"]
+            image = None
+            if art == "normalize":
+                image = (folder / "front.jpg").read_bytes()
+                if hashlib.sha256(image).hexdigest() != meta["cover"]:
+                    raise ValueError("Cover changed")
+            if art == "replace":
+                image = (folder / "replacement.jpg").read_bytes()
+                if hashlib.sha256(image).hexdigest() != row["replacement"]:
+                    raise ValueError("Cover changed")
+            with tempfile.TemporaryDirectory(dir=folder) as d:
+                out = Path(d) / "ready.mp3"
+                sha = audio.render(
+                    folder / "preview.mp3",
+                    out,
+                    meta,
                     entry["fields"],
-                    receipt=row["id"],
-                    sourceName=row["name"],
-                    sourceOrigin=row["origin"],
-                    audioHash=meta["audio"],
-                    admitted=_time(),
-                    batch=batch,
-                    prep="pending",
-                    spotify=entry["spotify"],
-                    filing=_json(entry["playlists"]),
-                    playlists=_json([" / ".join(p) for p in entry["playlists"]]),
-                    duration=str(round(meta["target"]["length"])),
-                    bitrate="320",
-                    sampleRate=str(meta["target"]["sampleRate"]),
-                    kind="MP3",
-                    cleanup="after-verification" if entry["deleteSource"] else "keep",
+                    image,
+                    remove_art=art == "remove",
                 )
-                state["tracks"][uid] = dict(name=entry["name"], sha256=sha, tags=tags)
-            self._check_index(state)
-            saved = self.hub.commit({**state, "device": "libsync staging"})
-            # Admission also lives in the catalog. A restart here must never import twice.
+                with out.open("rb") as f:
+                    self.hub.upload(sha, f, out.stat().st_size)
+            uid = added[row["id"]] = str(uuid4())
+            tags = dict(
+                entry["fields"],
+                receipt=row["id"],
+                sourceName=row["name"],
+                sourceOrigin=row["origin"],
+                audioHash=meta["audio"],
+                admitted=_time(),
+                batch=batch,
+                prep="pending",
+                spotify=entry["spotify"],
+                filing=_json(entry["playlists"]),
+                playlists=_json([" / ".join(p) for p in entry["playlists"]]),
+                duration=str(round(meta["target"]["length"])),
+                bitrate="320",
+                sampleRate=str(meta["target"]["sampleRate"]),
+                kind="MP3",
+                cleanup="after-verification" if entry["deleteSource"] else "keep",
+            )
+            state["tracks"][uid] = dict(name=entry["name"], sha256=sha, tags=tags)
+        self._check_index(state)
+        with self.hub.write() as db:
+            current = self.hub._state(db)
+            locked = self._rows(keys, db=db, lock=True)
+            if revision != current["revision"] or self._review(picks, current, locked) != diff:
+                raise Problem(409, "Selection changed. Review the batch again.")
+            saved = self.hub.append_revision(db, {**state, "device": "libsync staging"})
             for key, uid in added.items():
-                row = rows[key]
+                row = locked[key]
                 row.update(state="admitted", uid=uid, approvedSha=state["tracks"][uid]["sha256"])
-                self._save(row)
-            return dict(revision=saved["revision"], ids=list(added.values()), batch=batch)
+                self._save(row, db=db)
+        return dict(revision=saved["revision"], ids=list(added.values()), batch=batch)
+
+    def outcome(self, batch, revision, ids):
+        """An interrupted browser may confirm its exact batch, never replay an approval."""
+        if (
+            not isinstance(batch, str)
+            or str(UUID(batch)) != batch
+            or type(revision) is not int
+            or revision < 0
+            or not isinstance(ids, list)
+            or not 1 <= len(ids) <= MAX_BATCH
+            or len(set(ids)) != len(ids)
+        ):
+            raise ValueError("Invalid batch")
+        state = self.hub.state(revision + 1)
+        found = {
+            t["tags"]["receipt"]: uid
+            for uid, t in state["tracks"].items()
+            if t["tags"].get("batch") == batch and t["tags"].get("receipt")
+        }
+        if set(ids) != found.keys():
+            raise Problem(409, "No matching approval. Refresh and review.")
+        return dict(revision=revision + 1, ids=[found[k] for k in ids], batch=batch)
 
     def _check_index(self, state):
         index = self.hub.root / "catalog.json"

@@ -88,6 +88,8 @@ def _dispatch(h, stage):
         return h._json(stage.action(body["id"], body["version"], body["action"]))
     if path == "preview":
         return h._json(stage.preview(body["picks"]))
+    if path == "outcome":
+        return h._json(stage.outcome(body["batch"], body["revision"], body["ids"]))
     if path == "commit":
         return h._json(stage.commit(body["token"]))
     if path == "filing":

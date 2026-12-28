@@ -1,0 +1,155 @@
+"""Recovery assertions check durable rows on a new connection, independent of the UI."""
+
+import json
+import os
+import shutil
+import subprocess
+from contextlib import nullcontext
+
+import pytest
+from test_staging import tone, upload
+from test_sync_browser import cluster
+
+from libsync.hub import Hub, Problem
+from libsync.staging import Staging
+
+pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="requires ffmpeg")
+
+
+@pytest.fixture(
+    params=[
+        "sqlite",
+        pytest.param(
+            "postgres",
+            marks=pytest.mark.skipif(
+                not os.getenv("LIBSYNC_PG_BIN"), reason="requires disposable postgres"
+            ),
+        ),
+    ]
+)
+def stage(tmp_path, request):
+    with cluster() if request.param == "postgres" else nullcontext(None) as dsn:
+        yield Staging(Hub(tmp_path / "hub", dsn))
+
+
+def arrival(s, i=1):
+    f = s.root.parent.parent / f"Artist - Track {i}.wav"
+    tone(f, 350 + 10 * i)
+    key = upload(s, f)["id"]
+    assert s.process_one()
+    r = s.row(key)
+    return dict(id=key, version=r["version"])
+
+
+def reopen(s):
+    return Staging(Hub(s.hub.root, s.hub.dsn))
+
+
+def test_atomic_approval(stage, monkeypatch):
+    picks = [arrival(stage, i) for i in (1, 2)]
+    review = stage.preview(picks)
+    original = stage._save
+
+    def fail(row, **kw):
+        if row["id"] == picks[1]["id"]:
+            raise OSError("receipt failed")
+        return original(row, **kw)
+
+    with monkeypatch.context() as m:
+        m.setattr(stage, "_save", fail)
+        with pytest.raises(OSError, match="receipt failed"):
+            stage.commit(review["token"])
+    stage = reopen(stage)
+    assert stage.hub.state()["revision"] == 0
+    assert stage.inbox_count() == 2
+    for pick in picks:
+        assert stage.row(pick["id"], pick["version"])["state"] == "review"
+    review = stage.preview(picks)
+    stage.commit(review["token"])
+    stage = reopen(stage)
+    assert stage.inbox_count() == 0
+    assert (
+        stage.outcome(review["batch"], review["revision"], [p["id"] for p in picks])["revision"]
+        == 1
+    )
+    with pytest.raises(Problem):
+        stage.outcome(review["batch"], 0, [picks[0]["id"]])
+    with pytest.raises(Problem):
+        stage.preview(picks)
+    for pick in picks:
+        row = stage.row(pick["id"])
+        assert row["version"] == pick["version"] + 1 and row["state"] == "admitted"
+        t = stage.hub.state()["tracks"][row["uid"]]
+        assert t["sha256"] == row["approvedSha"] and t["tags"]["batch"] == review["batch"]
+        assert (stage.root / row["id"] / "original").exists()
+
+
+def test_stale_instance_cannot_supersede_manual_edit(stage):
+    pick = arrival(stage)
+    stale = stage.row(pick["id"])
+    other = reopen(stage)
+    draft = other.row(pick["id"])["draft"]
+    draft["fields"]["album"] = "My edit"
+    other.save_draft(pick["id"], pick["version"], draft)
+    with pytest.raises(Problem):
+        stage._save(stale)
+    assert stage.row(pick["id"])["draft"]["fields"]["album"] == "My edit"
+
+
+@pytest.mark.parametrize("point", ["after_insert", "before_ack"])
+def test_killed_approval(stage, point):
+    """Kill the actual writer process either side of the database commit."""
+    import sys
+
+    picks = [arrival(stage)]
+    code = """
+import json
+import subprocess
+import os,json,sys
+from pathlib import Path
+from libsync.staging import Staging
+from libsync.hub import Hub
+path,dsn,point,picks=json.load(sys.stdin)
+s=Staging(Hub(Path(path),dsn))
+p=s.preview(picks)
+print(p["batch"],flush=True)
+def stop(*a,**kw): os._exit(76)
+if point=='after_insert': s._save=stop
+s.commit(p["token"])
+stop()
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        input=json.dumps([str(stage.hub.root), stage.hub.dsn, point, picks]),
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 76, result.stderr
+    s = reopen(stage)
+    key = picks[0]["id"]
+    if point == "after_insert":
+        assert s.hub.state()["revision"] == 0 and s.row(key)["state"] == "review"
+    else:
+        assert s.outcome(result.stdout.strip(), 0, [key])["ids"] == [s.row(key)["uid"]]
+        assert s.inbox_count() == 0
+
+
+def test_stale_after_render(stage, monkeypatch):
+    from libsync import intake_audio
+
+    pick = arrival(stage)
+    plan = stage.preview([pick])
+    orig = intake_audio.render
+
+    def render(*args, **kwargs):
+        other = reopen(stage)
+        draft = other.row(pick["id"])["draft"]
+        draft["fields"]["album"] = "A better edition"
+        other.save_draft(pick["id"], pick["version"], draft)
+        return orig(*args, **kwargs)
+
+    monkeypatch.setattr(intake_audio, "render", render)
+    with pytest.raises(Problem):
+        stage.commit(plan["token"])
+    assert stage.hub.state()["revision"] == 0
+    assert stage.row(pick["id"])["draft"]["fields"]["album"] == "A better edition"

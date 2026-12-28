@@ -313,7 +313,19 @@ class Hub:
             if hashlib.file_digest(f, "sha256").hexdigest() != digest:
                 raise Problem(409, "Corrupt stored blob")
 
+    @contextmanager
+    def write(self):
+        """Serialize a logical write before any reads that decide its outcome."""
+        with self._db() as db:
+            self._lock(db)
+            yield db
+
     def commit(self, payload, *, import_catalog=None):
+        with self.write() as db:
+            return self.append_revision(db, payload, import_catalog=import_catalog)
+
+    def append_revision(self, db, payload, *, import_catalog=None):
+        """Caller owns the write transaction, including dependent receipt changes."""
         if not isinstance(payload, dict) or set(payload) != {"hub", "revision", "device", "tracks"}:
             raise ValueError("Invalid request fields")
         tracks, device = payload["tracks"], payload["device"]
@@ -322,41 +334,39 @@ class Hub:
         _validate(tracks)
         if (device == IMPORT_DEVICE) != (import_catalog is not None):
             raise ValueError("Reserved import device")
-        with self._db() as db:
-            self._lock(db)
-            old = self._state(db)
-            revision = old["revision"]
-            if (
-                payload["hub"] != self.id
-                or type(payload["revision"]) is not int
-                or payload["revision"] != revision
-            ):
-                raise Problem(409, "Library changed. Review a fresh preview.")
-            previous = old["tracks"]
-            if tracks == previous:
-                return old
-            if any("filing" in t["tags"] for t in tracks.values()):
-                index = self.root / "catalog.json"
-                library_index(
-                    {"tracks": tracks}, json.loads(index.read_bytes()) if index.exists() else {}
-                )
-            active = {track["sha256"] for track in previous.values()}
-            for digest in {track["sha256"] for track in tracks.values()}:
-                if digest in active:
-                    self.blob(digest)
-                else:
-                    self._verify(digest)
-            added = len(tracks.keys() - previous.keys())
-            removed = len(previous.keys() - tracks.keys())
-            edited = sum(tracks[k] != previous[k] for k in tracks.keys() & previous.keys())
-            summary = f"{device} · {added} added, {edited} updated, {removed} removed"
-            if import_catalog is not None:
-                if revision:
-                    raise ValueError("Import requires an empty hub")
-                _check_catalog(import_catalog, tracks)
-                _publish_catalog(self.root, import_catalog)
-            self._insert(db, revision + 1, _now(), device, summary, tracks)
-            return {"hub": self.id, "revision": revision + 1, "tracks": tracks}
+        old = self._state(db)
+        revision = old["revision"]
+        if (
+            payload["hub"] != self.id
+            or type(payload["revision"]) is not int
+            or payload["revision"] != revision
+        ):
+            raise Problem(409, "Library changed. Review a fresh preview.")
+        previous = old["tracks"]
+        if tracks == previous:
+            return old
+        if any("filing" in t["tags"] for t in tracks.values()):
+            index = self.root / "catalog.json"
+            library_index(
+                {"tracks": tracks}, json.loads(index.read_bytes()) if index.exists() else {}
+            )
+        active = {track["sha256"] for track in previous.values()}
+        for digest in {track["sha256"] for track in tracks.values()}:
+            if digest in active:
+                self.blob(digest)
+            else:
+                self._verify(digest)
+        added = len(tracks.keys() - previous.keys())
+        removed = len(previous.keys() - tracks.keys())
+        edited = sum(tracks[k] != previous[k] for k in tracks.keys() & previous.keys())
+        summary = f"{device} · {added} added, {edited} updated, {removed} removed"
+        if import_catalog is not None:
+            if revision:
+                raise ValueError("Import requires an empty hub")
+            _check_catalog(import_catalog, tracks)
+            _publish_catalog(self.root, import_catalog)
+        self._insert(db, revision + 1, _now(), device, summary, tracks)
+        return {"hub": self.id, "revision": revision + 1, "tracks": tracks}
 
     def backup(self, stream, revision=None):
         """Write one state per line inside a portable gzip JSON document."""

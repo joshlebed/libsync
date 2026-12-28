@@ -92,9 +92,16 @@ def test_archive_and_review(tmp_path):
     assert stage.inbox_count() == 0
     # Simulate a crash after catalog admission but before marking the intake row.
     admitted = stage.row(key)
-    stage._save(interrupted)
+
+    def replace(row):
+        with stage.hub.write() as db:
+            db.execute("UPDATE libsync_intake SET payload=? WHERE id=?", (json.dumps(row), key))
+
+    replace(interrupted)
     assert stage.inbox_count() == 0
-    stage._save(admitted)
+    with pytest.raises(Problem):
+        stage.save_draft(key, interrupted["version"], interrupted["draft"])
+    replace(admitted)
     with pytest.raises(Problem):
         stage.commit(reviewed["token"])
     state = stage.hub.state()
