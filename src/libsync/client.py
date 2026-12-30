@@ -139,7 +139,7 @@ class Client:
                 raise ValueError(f"Server returned {response.status_code}. Review the connection.")
             return response
 
-    def status(self):
+    def status(self, *, check_files=False):
         data = self.read()
         state = data["state"]
         log = data["log"]
@@ -151,6 +151,7 @@ class Client:
             last_backup=data["last_backup"],
             tracks=len(managed(data, state["tracks"])) if state else 0,
             history=log[:50],
+            **(self.file_hint(data) if check_files else {}),
             pending=bool(data["pending"]),
         )
 
@@ -162,6 +163,34 @@ class Client:
             self.music.resolve() != self.music or str(self.music) != data["attached"]
         ):
             raise ValueError("Attached path changed")
+
+    def file_hint(self, data):
+        """Cheap sidebar hint only. A full hashed comparison still owns every decision."""
+        if data["pending"] or not data["state"]:
+            return {}
+        tracks = data["state"]["tracks"]
+        baseline = managed(data, tracks)
+        if not baseline:
+            return {}
+        try:
+            self._check_folder(data)
+            extensions = {".mp3"} if data.get("attached") else AUDIO
+            names = {
+                unicodedata.normalize("NFC", name)
+                for name in os.listdir(self.music)
+                if os.path.splitext(name)[1].lower() in extensions
+            }
+        except (OSError, ValueError):
+            return {"checkFolder": True}
+        known = {unicodedata.normalize("NFC", t["name"]) for t in tracks.values()}
+        expected = {unicodedata.normalize("NFC", t["name"]) for t in baseline.values()}
+        if not names:
+            return {"checkFolder": True}
+        if names - known:
+            # A new filename could be a rename. Only the full scan can pair it.
+            return {"checkFiles": True}
+        missing = len(expected - names)
+        return {"missing": missing} if missing else {}
 
     def inventory(self, data, *, allow_empty=False, inspect_file=None):
         self._check_folder(data)
@@ -422,6 +451,12 @@ class Client:
             payload = {**old, "tracks": tracks, "device": data["device"]}
             if job.get("restore"):
                 payload["restore"] = job["restore"]
+            elif (
+                data["state"]
+                and (tracks.keys() - old["tracks"].keys()) & data["state"]["tracks"].keys()
+            ):
+                # A second Mac chose Restore to library for a removed track.
+                payload["restoreMissingFrom"] = data["state"]["revision"]
             try:
                 state = self.request("POST", "/commit", json=payload).json()
             except RejectedCommit:

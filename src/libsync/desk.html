@@ -102,7 +102,7 @@ aside { padding:16px; overflow:auto; overflow-wrap:anywhere }
 .local { --tint:#203452; --tone:var(--blue) }
 .server { --tint:#183c36; --tone:var(--green) }
 button:is(.local,.server) { background:var(--paper) }
-button:is(.local,.server):hover:enabled { border-color:var(--tone); background:var(--tint) }
+button:is(.local,.server)[aria-pressed=false]:hover:enabled { border-color:var(--tone); background:var(--tint) }
 button:is(.local,.server)[aria-pressed=true] { background:var(--tone); border-color:var(--tone); color:var(--bg) }
 .ready { text-align:right; font-size:12px }
 .bar { border-top:1px solid var(--line); border-bottom:0; flex-wrap:wrap }
@@ -140,13 +140,19 @@ dialog::backdrop { background:#06070bbb; backdrop-filter:blur(4px) }
 dialog strong { font-size:17px }
 dialog ul,dialog p { margin:12px 0 }
 dialog .line { font-size:13px }
+#removals ul { padding-left:18px; max-height:25dvh; overflow:auto; overflow-wrap:anywhere }
+#removals h2 { color:var(--red) }
+button.removal { --tint:#522930; --tone:var(--red); color:var(--tone) }
+@media(min-width:891px) {
+  .track:not(.song):has(.removal) { grid-template-columns:22px 32px minmax(0,1fr) 78px 184px }
+}
 .dialog-end { display:flex; justify-content:flex-end; gap:8px; margin-top:18px }
 @media(max-width:1130px) {
   .track:not(.song) { grid-template-columns:22px 32px minmax(0,1fr) 78px 123px; gap:5px; padding-inline:6px }
   .choices button { font-size:11px; padding:2px }
   .choices { gap:3px }
   .choices .prefix { display:none }
-  .choices button { text-transform:capitalize }
+  .choices:has(.prefix) button { text-transform:capitalize }
   .tools .spacer { display:none }
   #undo { margin-left:auto }
   header { gap:10px }
@@ -279,6 +285,7 @@ html.panel header::before { content:'Sync'; font-weight:650; font-size:16px }
 <dialog id="approval" aria-labelledby="title">
   <strong id="title">Confirm sync</strong>
   <p id="summary"></p><ul id="counts"></ul>
+  <div id="removals"></div>
   <div class="dialog-end"><button id="back" autofocus>Back to review</button><button class="main" id="apply">Apply changes</button></div>
 </dialog>
 <script>
@@ -365,7 +372,7 @@ let cursor = null, filter = 'all', visible = [];
 const decisions = new Map(), undo = [], redo = [];
 const filters = {all:'All changes',todo:'To decide',ready:'Ready',conflict:'Conflicts',
   rename:'Renames',replace:'Replacements',delete:'Missing',tags:'Tags',upload:'Uploads',download:'Downloads'};
-const matches = (it,k) => k === 'all' || k === it.kind ||
+const matches = (it,k) => k === 'all' || k === it.kind || (k === 'delete' && it.missing) ||
   (k === 'todo' && !decisions.has(it.id)) || (k === 'ready' && decisions.has(it.id));
 
 function statusView(data) {
@@ -417,6 +424,7 @@ function controls() {
 function buttonFor(item,choice,detail) {
   const b = node('button','',choice.value);
   b.value = choice.value;
+  if (choice.value === item.missing) b.classList.add('removal');
   if (detail) b.append(node('kbd',choice.value === 'local' ? 'L' : 'S'));
   if (!detail && choice.label.startsWith('Use ')) {
     b.setAttribute('aria-label', choice.label);
@@ -550,6 +558,12 @@ $('library').onclick = openLibrary;
 $('lookup').oninput = listSongs;
 $('reload').onclick = () => { songs = []; openLibrary(); };
 
+function removalNote(side) {
+  return side === 'local'
+    ? 'Deleting removes the track from libsync and its playlists. Other Macs review it on their next sync. Recovery copies and Rekordbox entries remain.'
+    : 'Removing archives the file on this laptop. Restoring adds the track back to the shared library. Review the Rekordbox entry separately.';
+}
+
 function inspector() {
   const it = visible.find(i => i.id === cursor);
   const panel = $('picked');
@@ -560,6 +574,7 @@ function inspector() {
     node('div',it.artist || 'Unknown artist'),node('small',it.name,'filename'),node('p',it.detail,'muted'));
   if (it.default) panel.append(node('p', it.choices[0].label+' on sync'));
   else for (const c of it.choices) panel.append(buttonFor(it,c,true));
+  if (it.missing) panel.append(node('p', removalNote(it.missing), 'muted'));
 }
 
 function focusRow() {
@@ -715,6 +730,8 @@ async function request(action) {
       if(embedded&&applying)parent.dispatchEvent(new Event('library-changed'));
       if (pending) empty('Interrupted sync', 'Resume the previously approved changes before scanning again.');
       else if (applying) empty('Sync complete', 'Check for changes again after your next edit.');
+      else if (result.checkFolder) empty('Check your music folder', 'Make sure the original folder is available before comparing files.');
+      else if (result.missing) empty(plural(result.missing,'file')+' missing on this laptop', 'Check for changes to review each track. Choose whether to restore it or delete it from the shared library.');
       else empty('Ready to compare', 'Review changes before syncing your library.');
     }
   } catch (err) {
@@ -754,9 +771,19 @@ $('confirm').onclick = () => {
     'Save the current library as your sync baseline and refresh your recovery copy?';
   $('counts').replaceChildren();
   for (const [label,n] of counts) {
-    const row = node('li', '');
+    const row = node('li', '', 'line');
     row.append(node('span', label), node('strong', count(n)));
     $('counts').append(row);
+  }
+  const removals = $('removals');
+  removals.replaceChildren();
+  for (const side of ['local','server']) {
+    const removed = plan.items.filter(it => it.missing === side && decisions.get(it.id) === side);
+    if (!removed.length) continue;
+    const list = node('ul','');
+    for (const it of removed) list.append(node('li',it.name));
+    removals.append(node('h2',side === 'local'?'Delete from library':'Remove from laptop'),
+      list, node('p',removalNote(side),'muted'));
   }
   $('apply').textContent = counts.size ? 'Apply changes' : 'Save baseline';
   $('approval').showModal();

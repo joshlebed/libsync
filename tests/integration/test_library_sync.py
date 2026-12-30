@@ -505,3 +505,81 @@ def test_playlist_only_history_across_clients_and_restore(lab, tmp_path):
     assert "layout" not in hub.state()
     sync(b, "server")
     assert a.read()["state"] == b.read()["state"] == hub.state()
+
+
+def test_delete_imported_track_and_review_on_second_mac(lab):
+    import json
+    from uuid import uuid4
+
+    from libsync.client import digest
+    from libsync.hub import IMPORT_DEVICE, Problem
+    from libsync.projection import display_catalog
+
+    hub, a, b = lab
+    ids = [str(uuid4()) for _ in range(2)]
+    tracks = {}
+    for n, uid in enumerate(ids):
+        path = a.music / f"track {n}.mp3"
+        song(path, n + 1)
+        sha = digest(path)
+        with path.open("rb") as f:
+            hub.upload(sha, f, path.stat().st_size)
+        tracks[uid] = dict(
+            name=path.name,
+            sha256=sha,
+            tags={"playlists": json.dumps(["Mix"]), "rekordbox_id": str(n)},
+        )
+    sidecar = dict(
+        playlists=[dict(path="Mix", parts=["Mix"], ids=[ids[0], *ids])],
+        folders=[],
+        playlist_mappings=[],
+        source_checksums={},
+    )
+    hub.commit({**hub.state(), "tracks": tracks, "device": IMPORT_DEVICE}, import_catalog=sidecar)
+    sync(a)
+    sync(b)
+    original = hub.state()
+    name = tracks[ids[0]]["name"]
+
+    def remove():
+        (a.music / name).unlink()
+        assert a.file_hint(a.read()) == {"missing": 1}
+        assert a.preview()["items"][0]["missing"] == "local"
+        sync(a, "local")
+        assert ids[0] not in hub.state()["tracks"]
+        assert display_catalog(hub.state(), sidecar)["playlists"][0]["ids"] == ids[1:]
+        assert hub.state(1) == original
+        assert (b.music / name).exists()
+        (item,) = b.preview()["items"]
+        assert item["missing"] == "server" and not item["default"]
+
+    remove()
+    forged = hub.state()
+    forged["tracks"][ids[0]] = {**tracks[ids[0]], "tags": {"receipt": "forged"}}
+    with pytest.raises(Problem, match="changed"):
+        hub.sync({**forged, "device": "spoof", "restoreMissingFrom": 1})
+    sync(b, "local")
+    assert hub.state()["tracks"] == tracks
+    sync(a)
+    remove()
+    sync(b, "server")
+    assert not (b.music / name).exists()
+    assert list((b.root / "history").glob("*/" + name))
+    assert not b.preview()["items"] and not a.preview()["items"]
+
+
+def test_filename_hint_avoids_renames_and_invalid_folders(attached_seed):
+    from libsync.attach import attach
+
+    _, a, music, workspace = attached_seed
+    attach(workspace, music, "Laptop", a.port, a.token)
+    client = Client(workspace, a.token)
+    data = client.read()
+    assert not client.file_hint(data)
+    path = music / "Twin.mp3"
+    path.rename(music / "Renamed.mp3")
+    assert client.file_hint(data) == {"checkFiles": True}
+    (music / "Renamed.mp3").unlink()
+    assert client.file_hint(data) == {"missing": 1}
+    music.rename(music.with_name("moved"))
+    assert client.file_hint(data) == {"checkFolder": True}

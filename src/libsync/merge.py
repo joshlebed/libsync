@@ -112,7 +112,7 @@ def _merge(base, local, server, decisions, local_tags):
     items = []
     merged = {}
 
-    def choose(uid, name, kind, detail, options, field="file"):
+    def choose(uid, name, kind, detail, options, field="file", *, missing=None):
         # Stable across repeated previews, independent of dictionary ordering.
         item_id = hashlib.sha256(f"{uid}\0{field}".encode()).hexdigest()
         default = next(iter(options)) if len(options) == 1 else ""
@@ -125,6 +125,7 @@ def _merge(base, local, server, decisions, local_tags):
                 "detail": detail,
                 "choices": [{"value": value, "label": label} for value, label in options.items()],
                 "default": default,
+                **({"missing": missing} if missing else {}),
             }
         )
         if decisions is None:
@@ -154,8 +155,11 @@ def _merge(base, local, server, decisions, local_tags):
         if laptop is None or remote is None:
             survivor = laptop or remote
             changed = survivor != old
-            missing = "server" if laptop else "laptop"
-            note = f"Missing on the {missing}."
+            note = (
+                "Removed from the shared library. The file is still on this laptop."
+                if laptop
+                else "Missing on this laptop. The shared library still has a copy."
+            )
             if changed:
                 note += f" The other copy changed since sync ({old['name']})."
             side = choose(
@@ -164,9 +168,10 @@ def _merge(base, local, server, decisions, local_tags):
                 "conflict" if changed else "delete",
                 note,
                 {
-                    "local": "Restore to server" if laptop else "Remove from server",
+                    "local": "Restore to library" if laptop else "Delete from library",
                     "server": "Remove from laptop" if laptop else "Restore to laptop",
                 },
+                missing="server" if laptop else "local",
             )
             kept = laptop if side == "local" else remote
             if kept is not None:

@@ -84,7 +84,7 @@ def test_installed_trust_boundary(monkeypatch):
         }
         assert requests.get(url + "/spotify/status").status_code == 200
         assert requests.get(url + "/api/device").json() == dict(
-            device="Test · Jade", online=True, revision=1, pending=False
+            device="Test · Jade", online=True, revision=1, pending=False, checkFiles=True
         )
         assert requests.post(url + "/api/preview", json={}, headers=headers).json()["items"]
         app.connected.clear()
@@ -195,6 +195,30 @@ def test_workspace_roundtrip(monkeypatch):
         page.locator("#deviceHistory").click()
         expect(sync.locator("#sessions")).to_contain_text("Revision 3")
         assert len(page.context.pages) == 1
+        assert not errors
+        (mac.music / "Café Azul.wav").unlink()
+        page.reload()
+        expect(page.locator("#syncBadge")).to_have_text("1 missing")
+        page.locator("#syncDesk").click()
+        expect(sync.locator("#emptyTitle")).to_have_text("1 file missing on this laptop")
+        sync.locator("#scan").click()
+        expect(sync.locator("#confirm")).to_be_disabled()
+        sync.locator("#filter-delete").click()
+        row = sync.locator("#rows .track")
+        expect(row).to_have_count(1)
+        row.get_by_role("button", name="Delete from library").click()
+        sync.locator("#confirm").click()
+        expect(sync.locator("#removals")).to_contain_text("Café Azul.wav")
+        expect(sync.locator("#back")).to_be_focused()
+        assert hub.state()["revision"] == 3
+        sync.locator("#back").click()
+        row.get_by_role("button", name="Restore to laptop").click()
+        sync.locator("#confirm").click()
+        expect(sync.locator("#removals")).to_be_empty()
+        sync.locator("#apply").click()
+        expect(sync.locator("#emptyTitle")).to_have_text("Sync complete")
+        assert (mac.music / "Café Azul.wav").is_file()
+        assert hub.state()["revision"] == 3
         assert not errors
         app.connected.clear()
         page.reload()

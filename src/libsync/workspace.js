@@ -124,22 +124,31 @@ function libraryWorkspace() {
       : "Run dj on a Mac to compare files, work offline and prepare Rekordbox imports.";
     $("preferences").showModal();
   }
+  function syncLabel() {
+    if (disconnected()) return "Offline";
+    if (!desktop) return "Mac";
+    if (device?.pending) return "Resume";
+    if (preview !== null)
+      return preview === 1 ? "1 change" : preview + " changes";
+    if (device?.checkFolder) return "Check folder";
+    if (device?.missing) return device.missing + " missing";
+    return device &&
+      (device.checkFiles || device.revision !== catalog?.revision)
+      ? "Check"
+      : "";
+  }
   function update() {
     if (!central) return;
     $("deviceName").textContent =
       device?.device || (desktop ? "This Mac" : "Preparation");
     $("deviceHistory").hidden = !desktop || !!disconnected();
-    $("syncBadge").textContent = disconnected()
-      ? "Offline"
-      : !desktop
-        ? "Mac"
-        : device?.pending
-          ? "Resume"
-          : preview !== null
-            ? preview + " changes"
-            : device && device.revision !== catalog?.revision
-              ? "Check"
-              : "";
+    $("syncBadge").textContent = syncLabel();
+    $("syncBadge").classList.toggle(
+      "warning",
+      !!(device?.missing || device?.checkFolder) &&
+        !disconnected() &&
+        preview === null,
+    );
     $("syncDesk").title = device?.pending
       ? "Resume interrupted sync"
       : "Compare files on this Mac with the hub";

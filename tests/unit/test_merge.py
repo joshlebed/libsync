@@ -118,6 +118,11 @@ def test_delete_or_restore(missing, edited):
         laptop["a.mp3"] = digest
     items = plan(base, laptop, server)
     assert [i["kind"] for i in items] == ["conflict" if edited else "delete"]
+    assert items[0]["missing"] == missing and not items[0]["default"]
+    choices = {x["value"]: x["label"] for x in items[0]["choices"]}
+    assert choices[missing] == (
+        "Delete from library" if missing == "local" else "Remove from laptop"
+    )
     with pytest.raises(ValueError):
         resolve(base, laptop, server, {})
     assert resolve(base, laptop, server, explicit(items, missing)) == {TWO: base[TWO]}

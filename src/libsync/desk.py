@@ -73,6 +73,7 @@ class Handler(BaseHTTPRequestHandler):
                         "revision": (data["state"] or {}).get("revision"),
                         "pending": bool(data["pending"]),
                         "online": self.server.connected.is_set(),
+                        **client.file_hint(data),
                     },
                 )
             if self.path == "/library-state":
@@ -101,7 +102,7 @@ class Handler(BaseHTTPRequestHandler):
             if match := re.fullmatch(r"/audio/([a-f0-9]{32})", self.path):
                 return self.server.media.play(self, match[1])
             if self.path == "/api/status":
-                return self.respond(200, client.status())
+                return self.respond(200, client.status(check_files=True))
         elif self.command == "POST":
             if self.path.startswith("/api/rekordbox") or self.path in (
                 "/api/playlist",

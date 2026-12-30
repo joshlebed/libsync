@@ -376,6 +376,7 @@ class Hub:
         if not isinstance(payload, dict):
             raise ValueError("Invalid sync request")
         restore = payload.pop("restore", None)
+        source = payload.pop("restoreMissingFrom", None)
         with self.write() as db:
             current = self._state(db)
             if payload.get("layout") != current.get("layout"):
@@ -383,6 +384,26 @@ class Hub:
             tracks = payload.get("tracks")
             _validate(tracks)
             old = current["tracks"]
+            restored = set()
+            if source is not None:
+                if (
+                    restore is not None
+                    or type(source) is not int
+                    or not 0 < source < current["revision"]
+                ):
+                    raise Problem(409, "Review a fresh sync before restoring missing tracks.")
+                # Never let a laptop supply protected fields. Only exact historical
+                # records that are absent from the current revision can come back.
+                baseline = self._state(db, source)["tracks"]
+                for uid in (tracks.keys() - old.keys()) & baseline.keys():
+                    if not owned(tracks[uid]) and not owned(baseline[uid]):
+                        continue
+                    if tracks[uid] != baseline[uid]:
+                        raise Problem(
+                            409,
+                            "The local copy changed. Restore the saved version before syncing edits.",
+                        )
+                    restored.add(uid)
             if restore is not None:
                 if not isinstance(restore, dict) or type(restore.get("revision")) is not int:
                     raise ValueError("Invalid restore request")
@@ -399,7 +420,7 @@ class Hub:
                     historical = {**old, uid: historical[uid]}
                 if tracks != historical:
                     raise Problem(409, "Restore differs from server history. Refresh and retry.")
-            elif any(owned(t) != owned(old.get(k)) for k, t in tracks.items()):
+            elif any(owned(t) != owned(old.get(k)) for k, t in tracks.items() if k not in restored):
                 raise Problem(
                     409,
                     "Protected track fields changed. Review pending tags or use Restore with an updated helper.",

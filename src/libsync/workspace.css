@@ -3,6 +3,7 @@
 #workspaceNav { border-top:1px solid var(--line); padding-top:12px; margin-top:9px }
 #workspaceNav button,#settings { font-size:12px; padding:5px 9px }
 #workspaceNav small { color:var(--accent); font-size:11px }
+#workspaceNav #syncBadge.warning { color:#ffc276 }
 #lists { min-height:115px }
 #settings { border-top:1px solid var(--line); margin-top:5px; border-radius:0; padding-top:9px }
 #pages iframe { width:100%; height:100%; flex:1; min-height:0; border:0 }

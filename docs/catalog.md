@@ -193,12 +193,15 @@ in its original tab.
   Replace to change that behavior. Other edited fields replace the value
   for the whole selection. Saving creates a shared revision immediately.
   Approving or dismissing candidates leaves music files intact.
-- **Sync** compares files on this Mac. **Check** beside Sync means the
-  checkpoint revision differs or is missing. A matching revision alone
-  cannot rule out local edits. Choose **Check for changes**, resolve any
-  conflicts, review the batch and approve it explicitly. Leaving the panel
-  preserves a preview in this tab. Sync updates the offline snapshot.
-  Open **History → Sync history** for this Mac's sessions.
+- **Sync** compares files on this Mac. **Check** means the shared revision
+  differs, the checkpoint is missing or a filename is new. **Missing**
+  counts expected filenames absent on this Mac. **Check folder** means
+  the folder is empty, unavailable or has changed identity. Verify the
+  original folder before proceeding. These hints skip file contents.
+  Choose **Check for changes** for a full comparison, including renames
+  and changed bytes. Leaving the panel preserves a preview in this tab.
+  Sync updates the offline snapshot. Open **History → Sync history** for
+  this Mac's sessions.
 - **Rekordbox** opens [assisted import and handoff](staging.md#assisted-import).
   Keep the original library and source exports. A catalog edit never
   updates the native database directly.
@@ -227,6 +230,25 @@ for the first result, use the arrow keys to choose another, or Escape to
 close. Commands follow the active view, selection and connection. For
 example, select two tracks and search for *Edit tags and comments*.
 **Command+K** still finds playlists. Use Ctrl in place of Command on a PC.
+
+## Review missing tracks
+
+In the Mac app, open **Sync → Check for changes → Missing**. Each missing
+track requires a choice, including conflicts where the surviving copy
+changed. You can play the surviving file before deciding.
+
+- **Restore to laptop** puts the shared copy back on this Mac.
+- **Delete from library** removes the track from the shared libsync catalog
+  and its playlists. Recovery history and native Rekordbox entries remain.
+  Tracks with published Rekordbox prep are protected against removal.
+- On a second Mac that still has the file, **Remove from laptop** archives
+  its copy locally. **Restore to library** puts the track back in libsync.
+  If a protected record changed, restore the saved version before editing.
+
+**Review & sync** lists removals by filename. Check the whole batch,
+including changes outside the filter, before choosing **Apply changes**.
+Use **Back to review** to revise decisions. To remove a track from the
+native Collection, review the entry separately in Rekordbox.
 
 ## Edit playlists
 

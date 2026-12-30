@@ -114,7 +114,17 @@ def library_index(state, imported):
     if layout := state.get("layout"):
         imported = {**imported, "playlists": layout["playlists"], "folders": layout["folders"]}
     elif not any("filing" in t["tags"] for t in tracks.values()):
-        return imported
+        # The original index also contains tracks removed by a later sync.
+        # Filter every occurrence without mutating the recovery copy.
+        if not imported.get("playlists"):
+            return imported
+        return {
+            **imported,
+            "playlists": [
+                {**entry, "ids": [uid for uid in entry["ids"] if uid in tracks]}
+                for entry in imported["playlists"]
+            ],
+        }
     playlists = []
     folders = list(imported.get("folders", []))
     lookup = {}
