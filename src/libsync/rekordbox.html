@@ -32,6 +32,9 @@ label input { width:16px; height:16px; flex-shrink:0; accent-color:var(--accent)
 #alert:empty { display:none }
 .bad { color:#ffaf9b }
 section .line { margin-top:12px }
+#ruleReview select { font:inherit; max-width:100%; padding:6px; background:var(--base); color:inherit; border:1px solid var(--line); border-radius:6px }
+#ruleReview article { display:grid; gap:3px }
+#ruleReview .decision { position:sticky; bottom:0; background:var(--panel); padding:10px 0; border-top:1px solid var(--line) }
 #device { color:var(--accent) }
 #next { border-left:3px solid var(--accent); padding:5px 12px; margin-top:12px; color:var(--ink) }
 #count { min-width:6em }
@@ -63,6 +66,11 @@ summary { cursor:pointer; color:var(--accent) }
   <div id="alert" role="status"></div>
   <section><div class="line" style="margin:0"><div><h2 id="owner">Connecting to the hub…</h2><p id="revision"></p></div><div id="ownership"></div></div>
     <p id="next"></p>
+  </section>
+  <section id="intelligent" hidden>
+    <div class="line" style="margin:0"><h2>Intelligent playlists</h2><button id="refreshRules" class="main" disabled>Refresh Rekordbox</button></div>
+    <p id="ruleHelp"></p>
+    <div id="ruleReview" aria-live="polite"></div>
   </section>
   <section id="chooser" hidden>
     <h2>1 · Inspect a fresh collection export</h2>
@@ -249,12 +257,72 @@ function trials(item,article){
   if(done===2)panel.append(el('p','Change one cue on the spare USB, bring it back through Rekordbox, then inspect and publish the new XML here.'));
   article.append(panel);
 }
+function describeRule(rule) {
+  const labels={gt:'>',lt:'<',neq:'is not',starts:'starts with',ends:'ends with',duration:'seconds'};
+  return rule.conditions.map(c=>(labels[c.field]||c.field)+' '+(labels[c.op]||c.op)+' “'+c.value+'”').join(rule.match==='all'?' AND ':' OR ');
+}
+
+async function previewRules() {
+  const box=$('ruleReview');
+  box.replaceChildren();
+  await refresh();
+  const {token,rows}=await api('rulePreview');
+  if(!rows.length){
+    box.append(el('p','Intelligent playlists are up to date.','good'));
+    return;
+  }
+  const choices=rows.map(row=>row.suggest);
+  const labels={push:'Use libsync in Rekordbox',pull:'Use Rekordbox in libsync',adopt:'Convert imported list to intelligent'};
+  const controls=line(),summary=el('small');
+  controls.classList.add('decision');
+  const apply=action('Apply selected',async()=>{
+    apply.disabled=true;
+    const result=await api('ruleApply',{token,choices});
+    if(window.frameElement)parent.dispatchEvent(new Event('library-changed'));
+    await refresh();
+    box.append(el('p',result.imported+' imported · '+result.written+' written to Rekordbox. '+(result.written?'Reopen Rekordbox to check the matches.':''),'good'));
+    if(result.backup)box.append(el('small','Recovery copy · '+result.backup));
+  },true);
+  function update(){
+    const selected=choices.filter(Boolean).length;
+    summary.textContent=selected+' of '+rows.length+' selected';
+    apply.disabled=!selected;
+  }
+  for(const [index,row] of rows.entries()){
+    const title=row.parts.join(' / '),article=el('article');
+    article.append(el('h3',title));
+    if(row.libsync)article.append(el('p','libsync · '+describeRule(row.libsync)));
+    if(row.rekordbox)article.append(el('p','Rekordbox · '+describeRule(row.rekordbox)));
+    if(row.reason)article.append(el('p',row.reason,'bad'));
+    if(row.choices.length){
+      const select=el('select');
+      select.setAttribute('aria-label','Decision for '+title);
+      select.add(new Option('Skip for now',''));
+      for(const choice of row.choices)select.add(new Option(labels[choice],choice));
+      select.value=row.suggest;
+      select.onchange=()=>{choices[index]=select.value;update();};
+      article.append(select);
+    }
+    box.append(article);
+  }
+  controls.append(summary,action('Cancel',()=>box.replaceChildren()),apply);
+  box.append(controls);
+  update();
+}
+$('refreshRules').onclick=()=>run(previewRules);
+
 function refreshIfChanged(revision,checkpoint){
   if(state.revision!==revision||state.synced!==(checkpoint===revision))run(()=>refresh());
 }
 async function refresh(scan=null){
   const prev=state;
   state=await api('status');
+  $('intelligent').hidden=false;
+  $('refreshRules').disabled=!state.ruleAccess;
+  $('ruleHelp').textContent=state.ruleAccess
+    ? 'Quit Rekordbox and its agent. Review changes here, then reopen Rekordbox to check the matches.'
+    : 'Native rule refresh needs a local database connection on this Mac. You can still use XML for track and playlist membership checks below.';
+  $('ruleReview').replaceChildren();
   const same=prev.hub===state.hub&&prev.device===state.device;
   const unchanged=same&&state.revision===prev.revision&&state.generation===prev.generation&&state.baseline===prev.baseline;
   if(!unchanged)$('native').checked=false;
@@ -377,6 +445,24 @@ async function inspect(file){
   note('');
   const r=$('report'),o=observation;
   r.replaceChildren(el('p',o.total+' native tracks · '+o.playlists+' playlists · '+o.valid.length+' verified matches'));
+  if(o.ruleResults?.length){
+    const results=el('details');
+    const matched=o.ruleResults.filter(item=>item.status==='match').length;
+    results.open=matched!==o.ruleResults.length;
+    results.append(el('summary',matched+' of '+o.ruleResults.length+' intelligent playlist results match'));
+    results.append(el('small','Compares track IDs using exported metadata. XML cannot confirm the rule itself. Up to 20 IDs per difference are shown.'));
+    for(const item of o.ruleResults){
+      const name=item.parts.join(' / ')+' · ';
+      if(item.status==='missing')results.append(el('p',name+'Playlist missing from export','bad'));
+      else if(item.status==='match')results.append(el('p',name+item.count+' matching tracks','good'));
+      else {
+        results.append(el('p',name+item.missing+' missing · '+item.extra+' extra · '+item.duplicates+' duplicate entries','bad'));
+        if(item.missing)results.append(el('p','Missing IDs · '+item.missingIds.join(', ')));
+        if(item.extra)results.append(el('p','Extra IDs · '+item.extraIds.join(', ')));
+      }
+    }
+    r.append(results);
+  }
   if(o.snapshot)r.append(el('p',o.snapshot.files+' files scanned · Library State refreshed','good'));
   if(state.batchIds.length){
     const matched=state.batchIds.filter(uid=>o.valid.includes(uid)).length;

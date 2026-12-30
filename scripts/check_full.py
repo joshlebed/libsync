@@ -97,6 +97,7 @@ def main():
             "tests/integration/test_catalog.py::test_command_palette_and_saved_history",
             "tests/integration/test_catalog.py::test_playlist_interactions",
             "tests/integration/test_desktop.py::test_workspace_roundtrip",
+            "tests/integration/test_rule_refresh.py::test_refresh_in_desktop",
             "tests/integration/test_observation.py::test_browser_scan_and_hosted_state",
             "tests/integration/test_observation.py::test_saved_review_browser",
             "tests/integration/test_staging.py::test_browser_upload_and_approval",

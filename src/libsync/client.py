@@ -125,6 +125,8 @@ class Client:
             )
             if allow_range_error and response.status_code == 416:
                 return response
+            if path == "/edit" and response.status_code in (400, 409):
+                raise ValueError(response.json().get("error") or "Review your playlist changes.")
             if response.status_code == 409:
                 if path == "/commit":
                     raise RejectedCommit(

@@ -221,10 +221,16 @@ def test_shared_playlist_lifecycle(store, tmp_path):
 
 
 def test_smart_playlist_and_guards(store):
-    from libsync.projection import display_catalog
+    from libsync.projection import display_catalog, display_tracks
+    from libsync.smart import members
 
     h, a, b = store
     rule = dict(match="all", conditions=[dict(field="labels", op="is", value="HOUSE")])
+    # Old archives remain readable. New definitions must map to the native editor.
+    assert members(rule, display_tracks(h.state())) == [a]
+    with pytest.raises(Problem):
+        playlist(h, "smart", ["Legacy"], rule=rule)
+    rule = dict(match="all", conditions=[dict(field="comments", op="contains", value="HOUSE")])
     state = playlist(h, "smart", ["New"], rule=rule)
     assert display_catalog(state, {})["smart"][0]["ids"] == [a]
     with pytest.raises(Problem):
@@ -243,9 +249,46 @@ def test_smart_playlist_and_guards(store):
     with pytest.raises(Problem):
         edit(h, bad)
     assert h.state() == state
-    rule["conditions"].append(dict(field="rating", op="min", value="4"))
+    rule["conditions"].append(dict(field="genre", op="is", value="House"))
     new = playlist(h, "rules", ["New"], rule=rule)
     assert not display_catalog(new, {})["smart"][0]["ids"]
-    edit(h, dict(revision=new["revision"], ids=[a], changes=dict(rating="5")))
+    edit(h, dict(revision=new["revision"], ids=[a], changes=dict(genre="House")))
     assert display_catalog(h.state(), {})["smart"][0]["ids"] == [a]
     assert "filing" not in h.state()["tracks"][a]["tags"]
+
+
+def test_rule_refresh_protects_imports_and_reverses_the_whole_batch(store):
+    import json
+
+    from libsync.playlists import layout
+    from libsync.spotify_compare import LEGACY_NAME, REMOTE_ID
+
+    h, a, b = store
+    original = h.state()
+    index = h.root / "catalog.json"
+    index.write_text(
+        json.dumps(
+            dict(
+                playlists=[
+                    dict(path="Club", parts=["Club"], ids=[a]),
+                    dict(path="Linked", parts=["Linked"], ids=[b]),
+                ],
+                playlist_mappings=[{LEGACY_NAME: "Linked", REMOTE_ID: "x" * 22}],
+            )
+        )
+    )
+    rule = dict(match="all", conditions=[dict(field="year", op="gt", value="2000")])
+    adopt = dict(op="adopt", parts=["Club"], rule=rule)
+    create = dict(op="smart", parts=["Fresh"], rule=rule)
+    with pytest.raises(Problem, match="linked"):
+        playlist(h, "refresh", [], items=[create, {**adopt, "parts": ["Linked"]}])
+    assert h.state() == original
+    changed = playlist(h, "refresh", [], items=[create, adopt])
+    assert [p["parts"] for p in changed["layout"]["smart"]] == [["Fresh"], ["Club"]]
+    assert changed["layout"]["playlists"][0]["source"] == ["Linked"]
+    reverse(h)
+    assert layout(h, h.state()) == layout(h, original)
+    assert h.state()["tracks"] == original["tracks"]
+    playlist(h, "remove", ["Club"], ids=[a])
+    with pytest.raises(Problem, match="edited"):
+        playlist(h, "refresh", [], items=[adopt])

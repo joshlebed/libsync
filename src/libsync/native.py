@@ -1,4 +1,4 @@
-"""Local, assisted Rekordbox interchange. Only writes the workspace and reviewed sync changes."""
+"""Local assisted interchange and opt-in, reviewed native intelligent playlist refresh."""
 
 import hashlib
 import json
@@ -9,7 +9,7 @@ import threading
 import time
 from pathlib import Path
 
-from libsync import performance
+from libsync import performance, rule_store
 from libsync.durable import publish
 from libsync.exchange import (
     INBOX,
@@ -24,6 +24,7 @@ from libsync.exchange import (
 from libsync.hub import DIGEST
 from libsync.import_jobs import Imports
 from libsync.prep import receipt_current, same_observation
+from libsync.rule_refresh import Refresh, check_results
 
 
 def approved(state):
@@ -60,6 +61,7 @@ class Native:
         self.client = client
         self.root = client.root / "rekordbox"
         self.lock = threading.Lock()
+        self.rules = Refresh(client, self.root)
         self.baseline = None
         self.pending = None
         self.plan = None
@@ -187,6 +189,7 @@ class Native:
             hub=state["hub"],
             revision=state["revision"],
             synced=synced,
+            ruleAccess=rule_store.configured(),
             entries=records,
             baseline=baseline,
             package=self.out.name if self.out else "",
@@ -329,6 +332,7 @@ class Native:
                 xml=observed["sha256"],
                 total=len(observed["tracks"]),
                 playlists=len(observed["lists"]),
+                ruleResults=check_results(state, observed),
                 diff=diff,
             )
 
@@ -489,6 +493,21 @@ class Native:
             action = body.get("action")
             if action == "status":
                 return self.status()
+            if action in ("rulePreview", "ruleApply"):
+                with self.client.locked():
+                    self._secure()
+                    data, state, ledger = self._current(body)
+                    if ledger["active"] not in ("", data["device"]) or ledger["offered"]:
+                        raise ValueError("Finish handoff or refresh on the active Mac.")
+                    try:
+                        result = self.rules.review(body, state)
+                    except ImportError:
+                        raise ValueError(
+                            "Install the optional Rekordbox connector on this Mac."
+                        ) from None
+                    if action == "ruleApply":
+                        self.baseline = self.plan = self.pending = None
+                    return result
             if action == "plan":
                 if (
                     not self.baseline

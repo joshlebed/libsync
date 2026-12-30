@@ -111,6 +111,8 @@ def _change(tree, command, tracks):
     op = command["op"]
     parts = command["parts"]
     key = playlist_key(parts)
+    if op in ("smart", "rules"):
+        smart.check_native(command["rule"])
     if op in ("create", "folder", "smart"):
         _destination(tree, parts, folder=op == "folder")
         if op == "folder":
@@ -130,6 +132,7 @@ def _change(tree, command, tracks):
     if op in ("add", "remove", "move") and kind == "playlists":
         _members(item, command, tracks)
     elif op == "rules" and kind == "smart":
+        smart.check_native(item["rule"])
         item["rule"] = command["rule"]
     elif op == "duplicate" and kind != "folders":
         target = command["to"]
@@ -246,6 +249,42 @@ def diff(before, after, state):
         yield {"name": " / ".join(parts), "fields": fields}
 
 
+def _refresh(tree, command, tracks, hub):
+    """One journal entry for reviewed native imports. Never accept a replacement tree."""
+    rows = command["items"]
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 500:
+        raise ValueError("Review up to 500 intelligent playlists.")
+    seen = set()
+    originals = None
+    for row in rows:
+        parts = row["parts"]
+        key = playlist_key(parts)
+        if row["op"] not in ("smart", "rules", "adopt") or key in seen:
+            raise ValueError("Invalid or repeated intelligent playlist change.")
+        seen.add(key)
+        if row["op"] == "adopt":
+            # An XML import represented an intelligent playlist as a fixed list.
+            # Conversion must never discard manual edits or a Spotify mapping.
+            kind, item = _target(tree, parts)
+            if originals is None:
+                index = hub.root / "catalog.json"
+                originals = json.loads(index.read_bytes())["playlists"] if index.exists() else []
+            original = [p for p in originals if (p.get("parts") or [p["path"]]) == parts]
+            if (
+                kind != "playlists"
+                or item.get("source")
+                or len(original) != 1
+                or item["ids"] != original[0]["ids"]
+                or any(tracks[i]["tags"].get("receipt") for i in item["ids"])
+            ):
+                raise ValueError(
+                    "Keep the linked, edited or unrecognized regular playlist " + " / ".join(parts)
+                )
+            tree[kind].remove(item)
+            row = {**row, "op": "smart"}
+        _change(tree, row, tracks)
+
+
 def review(hub, payload):
     from libsync import commands
 
@@ -256,7 +295,10 @@ def review(hub, payload):
     command = payload["playlist"]
     before = layout(hub, state)
     after = deepcopy(before)
-    _change(after, command, state["tracks"])
+    if command["op"] == "refresh":
+        _refresh(after, command, state["tracks"], hub)
+    else:
+        _change(after, command, state["tracks"])
     check_layout(after)
     changes = list(diff(before, after, state))
     if not changes:

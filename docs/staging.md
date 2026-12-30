@@ -154,7 +154,8 @@ Approval is limited to 100 tracks per batch.
    An import package does not count as a native receipt.
 
 Rekordbox itself handles the native import, analysis, cueing and USB
-export. Libsync never opens the native database. A new review against a
+export. Assisted import uses files only. [Intelligent playlist refresh](catalog.md#refresh-rekordbox-rules-experimental)
+is a separate experimental operation. A new review against a
 fresh export skips existing memberships. If a step is interrupted, export
 and inspect the collection again before retrying.
 

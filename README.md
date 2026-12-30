@@ -16,7 +16,9 @@ starts a sync. The private HTTPS library remains available without a Mac.
 
 Select tracks and press **L** or drag them onto a playlist. Use **+** to
 create regular playlists, folders and smart playlists. [Review the changes](docs/catalog.md#edit-playlists)
-before applying them. The Mac app can export a checked M3U8 for Rekordbox.
+before applying them. The Mac app can export a checked M3U8 for Rekordbox
+and [compare intelligent playlist results](docs/catalog.md#check-intelligent-playlist-results)
+against a fresh collection export. Direct rule exchange is experimental.
 
 ## Self-hosted library
 

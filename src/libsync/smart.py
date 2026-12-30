@@ -1,10 +1,31 @@
 """Live catalog views. Never infer native intelligent rules from XML membership."""
 
 import math
+import re
 import unicodedata
 
 TEXT = {"title", "artist", "album", "genre", "label", "labels", "comments", "key", "prep"}
 NUMBER = {"year", "bpm", "rating", "duration", "plays"}
+
+
+# Imported archives can contain older libsync-only predicates. Keep evaluating
+# them, but only offer conditions with a lossless native representation.
+NATIVE_TEXT = {"artist", "title", "album", "genre", "label", "key", "comments"}
+NATIVE_NUMBER = {"year", "duration", "plays"}
+
+
+def check_native(rule):
+    check(rule)
+    for row in rule["conditions"]:
+        field, value = row["field"], row["value"]
+        if field not in NATIVE_TEXT | NATIVE_NUMBER or row["op"] in {"min", "max"}:
+            raise ValueError("This rule has no supported Rekordbox equivalent.")
+        if re.search(r"[\x00-\x1f]", value) or value != value.strip():
+            raise ValueError("Remove control characters or spaces at the ends of the condition.")
+        if field in NATIVE_NUMBER and (
+            not re.fullmatch("[0-9]{1,9}", value) or field == "year" and int(value) > 9999
+        ):
+            raise ValueError("Use a whole number in the supported range.")
 
 
 def _number(value):
@@ -33,9 +54,9 @@ def check(rule):
         if not isinstance(field, str):
             raise ValueError("Choose a condition field")
         if field in NUMBER:
-            if op not in ("is", "min", "max") or _number(value) is None:
+            if op not in ("is", "min", "max", "gt", "lt", "neq") or _number(value) is None:
                 raise ValueError(f"Use a number for {field}")
-        elif field not in TEXT or op not in ("is", "contains", "excludes"):
+        elif field not in TEXT or op not in ("is", "contains", "excludes", "starts", "ends", "neq"):
             raise ValueError("Unsupported condition")
 
 
@@ -49,10 +70,23 @@ def _matches(tags, field, op, value):
         a, b = _number(raw), _number(value)
         if a is None or b is None:
             return False
-        return {"min": a >= b, "max": a <= b, "is": a == b}[op]
+        return {
+            "min": a >= b,
+            "max": a <= b,
+            "is": a == b,
+            "neq": a != b,
+            "gt": a > b,
+            "lt": a < b,
+        }[op]
     text, query = _fold(raw), _fold(value)
     if op == "is":
         return query in map(_fold, text.split(",")) if field == "labels" else text == query
+    if op == "neq":
+        return text != query
+    if op == "starts":
+        return text.startswith(query)
+    if op == "ends":
+        return text.endswith(query)
     return (query in text) == (op == "contains")
 
 

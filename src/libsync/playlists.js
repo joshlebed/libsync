@@ -20,14 +20,11 @@ function ruleEditor(root, rule) {
     append = node("button", "", "Add condition");
   append.type = "button";
   const numeric = {
-    rating: "Rating",
     year: "Year",
-    bpm: "BPM",
     duration: "Seconds",
     plays: "Plays",
   };
   const fields = {
-    labels: "Tag",
     genre: "Genre",
     artist: "Artist",
     title: "Title",
@@ -35,9 +32,26 @@ function ruleEditor(root, rule) {
     label: "Label",
     key: "Key",
     comments: "Comments",
-    prep: "Prep",
     ...numeric,
   };
+  if (
+    rule?.conditions.some(
+      (c) => !Object.hasOwn(fields, c.field) || ["min", "max"].includes(c.op),
+    )
+  ) {
+    root.append(
+      node(
+        "p",
+        "",
+        "This existing rule uses unsupported conditions. It stays read-only.",
+      ),
+    );
+    return () => {
+      throw Error(
+        "Keep this rule unchanged. Use a new intelligent playlist for supported conditions.",
+      );
+    };
+  }
   function add(existing) {
     const row = node("div", "condition"),
       field = listSelect("Field", Object.entries(fields), existing?.field);
@@ -58,12 +72,21 @@ function ruleEditor(root, rule) {
       op.replaceChildren();
       for (const [key, label] of Object.entries(
         number
-          ? { min: "at least", max: "at most", is: "is" }
-          : { is: "is", contains: "contains", excludes: "excludes" },
+          ? { is: "is", neq: "is not", gt: "greater than", lt: "less than" }
+          : {
+              is: "is",
+              neq: "is not",
+              contains: "contains",
+              excludes: "excludes",
+              starts: "starts with",
+              ends: "ends with",
+            },
       ))
         op.add(new Option(label, key));
       value.type = number ? "number" : "text";
-      value.step = "any";
+      value.step = "1";
+      value.min = "0";
+      value.max = field.value === "year" ? "9999" : "999999999";
       value.required = true;
       value.maxLength = 160;
     }
@@ -86,7 +109,7 @@ function ruleEditor(root, rule) {
     node(
       "small",
       "",
-      "Matches update in libsync. Use New playlist from selection to save a fixed list. Native intelligent rules stay in Rekordbox.",
+      "Matches update in libsync. Use Refresh Rekordbox on a configured Mac to review changes in both directions.",
     ),
     match,
     rows,
@@ -278,9 +301,9 @@ function playlistDialog() {
         ];
       if (destination) command.parts = groups[Number(destination.value)].parts;
       if (start) command.position = Number(start.value);
-      if (rule) command.rule = rule();
       lock(true);
       try {
+        if (rule) command.rule = rule();
         const result = await request("/edit", { revision, playlist: command });
         if (id !== sequence || !dialog.open) return;
         plan = { revision, playlist: command, confirm: result.token };

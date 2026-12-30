@@ -281,9 +281,12 @@ local link. None of these actions writes to Spotify or Rekordbox.
 ### Smart playlists and local export
 
 Use **New smart playlist** to combine up to ten conditions with **all** or
-**any**. For example, match a tag and a minimum rating. Results follow
-saved catalog changes. Pending and dismissed tracks stay out. Right-click
-a smart playlist to edit its rules, rename, duplicate or delete it.
+**any**. For example, choose genre contains House and year greater than
+2020. Supported text fields are artist, title, album, genre, label, key
+and comments. Compare year, duration in seconds and play count as whole
+numbers. Older unsupported rules remain readable. Results follow saved
+catalog changes. Pending and dismissed tracks stay out. Right-click
+a smart playlist to edit supported rules, rename, duplicate or delete it.
 Use **New playlist from selection** to freeze an ordered selection.
 
 In the **Mac app**, choose **Export playlist to M3U8** for a regular list
@@ -293,10 +296,60 @@ hidden by a filter. Sync missing or changed files and retry. Import the
 downloaded M3U8 on the same Mac. It contains paths only. Check existing
 native playlists before importing to avoid duplicate lists.
 
-Keep native intelligent rules in Rekordbox. An exported collection shows
-membership and omits the rule definitions. Use the [assisted XML workflow](staging.md#filing-and-handoff)
-to transfer prep, reconcile existing native changes and verify a fresh
-export. Changes to the native database always happen in Rekordbox.
+### Check intelligent playlist results
+
+Choose **Rekordbox → Choose Rekordbox XML** with a fresh collection export.
+For each supported rule, libsync evaluates the metadata in that export and
+compares native track IDs with the playlist at the same folder path.
+Expand the result to see missing playlists, extra or missing IDs and duplicate
+entries. This works without database access. A match verifies the result
+on those tracks. The [XML format](https://cdn.rekordbox.com/files/20200410160904/xml_format_list.pdf)
+omits the definition, so even a regular playlist can have matching results.
+Keep using [assisted import](staging.md#assisted-import) for track preparation.
+
+### Refresh Rekordbox rules (experimental)
+
+**Use disposable libraries only.** Direct rule exchange has been exercised
+on encrypted test databases. A real Rekordbox reopen after a connector
+write is still required before using it with a working collection.
+
+The Mac helper needs the optional `rekordbox` extra, a matching hub build,
+a local Rekordbox 6.8.8 database with automatic sync disabled and an
+independently authorized SQLCipher credential. Only the Mac helper reads
+`LIBSYNC_REKORDBOX_DIR` (absolute, physical folder containing `master.db`
+and `masterPlaylists6.xml`) and `LIBSYNC_REKORDBOX_KEY_FILE` (absolute path
+to a private credential file owned by the current user, mode 0600). Leave
+these unset without authorized access. The standard helper leaves the
+button disabled. Never put a credential in the browser or repository.
+
+1. Use the active prep Mac. Finish pending sync or handoff, back up the
+   library, quit Rekordbox and its agent, and leave both closed.
+2. Choose **Rekordbox → Refresh Rekordbox**. Review each proposed direction.
+   A new list or a change on one side has a suggested direction. If both
+   rules differ without a common version, choose which one to keep or skip.
+   **Cancel** leaves the catalog and native library unchanged.
+3. To adopt a former XML snapshot, select **Convert imported list to
+   intelligent** explicitly. This replaces the fixed list in libsync.
+   Linked lists, changed membership and lists with prep receipts are
+   protected. Create matching parent folders on both sides first.
+4. Choose **Apply selected** within ten minutes. Reopen Rekordbox after
+   success and check a fresh export as above. Refresh again to check for
+   remaining rule differences. No XML transfer is needed to exchange rules.
+
+Refresh handles creation and rule edits. It leaves unsupported native
+conditions alone. Native renames and deletions stay manual. A local link
+records the folder path, native UUID and last matching rule on this Mac.
+A missing or replaced linked playlist requires separate review.
+
+Hub imports form one undoable command. The helper stages local changes on
+a private copy and reads the rules back before installation. It keeps the
+original pair together in `rekordbox/rules-backup-*` in the helper workspace.
+A hub commit and the local file replacements are separate. If only the
+imports succeeded, review the hub and refresh again. Undo in libsync acts
+on the hub only. If `rekordbox/rules-interrupted` exists, keep Rekordbox
+closed. Preserve the current files, inspect the recovery folder named by
+that marker and restore the verified pair together before clearing it.
+Never combine a database from one copy with the index from another.
 
 ## Undo and redo
 

@@ -598,3 +598,39 @@ def test_reviewed_playlist_order_and_desktop_export(tmp_path):
             ]
             Path(paths[0]).unlink()
             assert export().status_code == 409
+
+
+def test_intelligent_results_compare_native_ids_without_database_access(monkeypatch):
+    from test_commands import playlist
+    from test_desktop import installed
+
+    monkeypatch.delenv("LIBSYNC_REKORDBOX_KEY_FILE", raising=False)
+    with installed(monkeypatch) as (hub, mac, app, url):
+        definition = dict(match="all", conditions=[dict(field="artist", op="is", value="Isla")])
+        playlist(hub, "smart", ["Live"], rule=definition)
+        n = Native(mac)
+        assert not n.status()["ruleAccess"]
+        assert n.observe(EMPTY)["ruleResults"] == [dict(parts=["Live"], status="missing")]
+        doc = ET.fromstring(EMPTY)
+        tracks = doc.find("COLLECTION")
+        tracks.set("Entries", "2")
+        for uid, artist in [("1", "Isla"), ("2", "Other")]:
+            ET.SubElement(
+                tracks,
+                "TRACK",
+                TrackID=uid,
+                Artist=artist,
+                Location=f"file://localhost/test/{uid}.mp3",
+            )
+        tree = doc.find("PLAYLISTS/NODE")
+        tree.set("Count", "1")
+        group = ET.SubElement(tree, "NODE", Name="Live", Type="1", Entries="1")
+        entry = ET.SubElement(group, "TRACK", Key="1")
+        row = n.observe(ET.tostring(doc))["ruleResults"][0]
+        assert row["status"] == "match" and row["count"] == 1
+        entry.set("Key", "2")
+        group.set("Entries", "2")
+        ET.SubElement(group, "TRACK", Key="2")
+        row = n.observe(ET.tostring(doc))["ruleResults"][0]
+        assert row["status"] == "different" and row["duplicates"] == 1
+        assert row["missingIds"] == ["1"] and row["extraIds"] == ["2"]
