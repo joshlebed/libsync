@@ -228,6 +228,54 @@ close. Commands follow the active view, selection and connection. For
 example, select two tracks and search for *Edit tags and comments*.
 **Command+K** still finds playlists. Use Ctrl in place of Command on a PC.
 
+## Edit playlists
+
+Open **Playlists** below the table, right-click a track or a playlist,
+or press **Shift+F10** with a row focused. **+** creates a playlist,
+folder or smart playlist. Use **Commands** for the same actions without
+right-clicking. Finish any pending tagging draft first.
+
+| Action | How to do it |
+| --- | --- |
+| Create an empty list | Press **Shift+L**. Choose its name and parent folder. |
+| Create a list in visible order | Select tracks and press **Command+Shift+L**. |
+| Add tracks | Press **L** and search for the destination, or drop tracks on a playlist. Existing members are skipped. Other playlists keep their copies. |
+| Reorder tracks | Clear filters and click **#** for saved order. Drag above or below a row, or use **Shift+R**. The first selected track takes the requested position. |
+| Remove tracks from a list | Press **Shift+Backspace**. The preview includes every occurrence. The files stay in the library. |
+| Rename or move | Select the playlist and use **F2**. To move or delete a folder, empty it first. |
+
+With no selection, track actions use the focused row. Select distinct tracks
+to add or move them as a group. A playlist imported with repeated tracks
+retains them on export. Resolve repeats before reordering. The staging
+destination `import / new batch` and its parent are reserved.
+
+Check the preview, then choose **Apply changes**. A drop opens the preview
+directly. **Back** lets you revise the action and Escape cancels. A new
+revision invalidates a pending preview. Check **History** after an
+interrupted save. Renaming a linked playlist preserves its Spotify mapping.
+Duplicating one leaves the copy unlinked. Deleting the original removes its
+local link. None of these actions writes to Spotify or Rekordbox.
+
+### Smart playlists and local export
+
+Use **New smart playlist** to combine up to ten conditions with **all** or
+**any**. For example, match a tag and a minimum rating. Results follow
+saved catalog changes. Pending and dismissed tracks stay out. Right-click
+a smart playlist to edit its rules, rename, duplicate or delete it.
+Use **New playlist from selection** to freeze an ordered selection.
+
+In the **Mac app**, choose **Export playlist to M3U8** for a regular list
+or the current matches of a smart list. The helper checks each approved
+local MP3 against the hub and keeps the full saved order, including tracks
+hidden by a filter. Sync missing or changed files and retry. Import the
+downloaded M3U8 on the same Mac. It contains paths only. Check existing
+native playlists before importing to avoid duplicate lists.
+
+Keep native intelligent rules in Rekordbox. An exported collection shows
+membership and omits the rule definitions. Use the [assisted XML workflow](staging.md#filing-and-handoff)
+to transfer prep, reconcile existing native changes and verify a fresh
+export. Changes to the native database always happen in Rekordbox.
+
 ## Undo and redo
 
 In the catalog, use **Command+Z** and **Command+Shift+Z**. Text fields keep
@@ -244,7 +292,8 @@ their native editing shortcuts. Open dialogs have their own controls.
   sequence of saved changes. A stale preview cannot apply. Reload and
   review again if the other computer made a change.
 - The history covers direct metadata edits, saved tagging sessions, Review
-  queue approvals and dismissals, and approved playlist filing for arrivals.
+  queue approvals and dismissals, approved filing, playlist changes,
+  folder edits and smart rules.
   A bulk change is one operation. A new edit clears redo. A no-op keeps it.
 - A catalog revision from any other writer starts a new history boundary.
   This includes a sync that changes the catalog, a restore, admission of

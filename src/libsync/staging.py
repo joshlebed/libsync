@@ -19,7 +19,7 @@ from libsync import commands
 from libsync import intake_audio as audio
 from libsync.drafts import CLEANUP, MAX_BATCH, approved_fields, encode, filename, validate_draft
 from libsync.durable import publish, replacement_path
-from libsync.exchange import INBOX, digest, library_index, normalized, playlist_key
+from libsync.exchange import INBOX, FilingPaths, digest, library_index, normalized, playlist_key
 from libsync.hub import CHUNK, DIGEST, Problem, _sync_dir
 from libsync.intake_store import IntakeStore
 from libsync.prep import Prep, receipt_current
@@ -666,6 +666,13 @@ class Staging:
         with self.lock:
             state = self.hub.state()
             diff = self._review(picks, state)
+            paths = FilingPaths(self._check_index(state), state.get("layout", {}).get("smart", []))
+            for entry in diff:
+                try:
+                    for parts in entry["playlists"]:
+                        paths.include(parts)
+                except ValueError as exc:
+                    raise ValueError(f"{entry['name']} · {exc}") from exc
             token = secrets.token_urlsafe(24)
             self.reviews = {k: v for k, v in self.reviews.items() if v[0] > time.monotonic()}
             if len(self.reviews) > 64:

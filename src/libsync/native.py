@@ -15,6 +15,7 @@ from libsync.exchange import (
     INBOX,
     digest,
     inspect_export,
+    library_index,
     normalized,
     observation_diff,
     parse_export,
@@ -270,12 +271,17 @@ class Native:
                     "cues": source["cues"],
                     "tempo": source["tempo"],
                 }
+            desired = {
+                playlist_key(p["parts"]): p["ids"]
+                for p in library_index(state, {}).get("playlists", [])
+            }
             for key, playlist in observed["lists"].items():
                 # Only compare the relative order of managed receipts. Other native items are independent.
-                selected = sorted(
-                    [uid for uid in evidence if key in _expected(tracks[uid])],
-                    key=lambda uid: (tracks[uid]["tags"]["admitted"], uid),
-                )
+                selected = [
+                    uid
+                    for uid in desired.get(key, [])
+                    if uid in evidence and key in _expected(tracks[uid])
+                ]
                 positions = [playlist["ids"].index(evidence[uid]["id"]) for uid in selected]
                 for uid in selected:
                     if (

@@ -14,6 +14,10 @@ Command+Shift+K for commands, or the menu on a narrow screen. Closing the
 terminal is safe. The login helper reconnects in the background and never
 starts a sync. The private HTTPS library remains available without a Mac.
 
+Select tracks and press **L** or drag them onto a playlist. Use **+** to
+create regular playlists, folders and smart playlists. [Review the changes](docs/catalog.md#edit-playlists)
+before applying them. The Mac app can export a checked M3U8 for Rekordbox.
+
 ## Self-hosted library
 
 The [private hub](docs/catalog.md) adds a PostgreSQL catalog, playback,

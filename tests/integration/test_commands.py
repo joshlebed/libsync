@@ -159,3 +159,93 @@ def test_filing_and_atomic_failure(store, monkeypatch):
     with pytest.raises(ValueError):
         commands.record(h, bad, "edit")
     assert h.state()["revision"] == 4
+
+
+def playlist(hub, op, parts, **options):
+    state = hub.state()
+    body = dict(revision=state["revision"], playlist=dict(op=op, parts=parts, **options))
+    plan = edit(hub, body)
+    assert plan["changes"] and state == hub.state()
+    assert edit(hub, {**body, "confirm": plan["token"]})["revision"] == state["revision"] + 1
+    with pytest.raises(Problem, match="changed"):
+        edit(hub, {**body, "confirm": plan["token"]})
+    return hub.state()
+
+
+def test_shared_playlist_lifecycle(store, tmp_path):
+    from libsync.hub import backup_states
+    from libsync.projection import display_catalog
+
+    h, a, b = store
+    edit(h, dict(revision=1, ids=[b], changes=dict(review="approved")))
+    start = h.state()
+    with pytest.raises(Problem, match="reserved"):
+        playlist(h, "create", ["Import"])
+    playlist(h, "folder", ["Sets"])
+    path = ["Sets", "Warm / Early"]
+    playlist(h, "create", path)
+    with pytest.raises(Problem, match="in use"):
+        playlist(h, "create", ["Sets", "WARM / Early"])
+    playlist(h, "add", path, ids=[a])
+    with pytest.raises(Problem, match="already"):
+        playlist(h, "add", path, ids=[a])
+    playlist(h, "add", path, ids=[a, b])
+    moved = playlist(h, "move", path, ids=[b], position=1)
+    assert display_catalog(moved, {})["playlists"][0]["ids"] == [b, a]
+    playlist(h, "duplicate", path, to=["Copy"])
+    playlist(h, "remove", path, ids=[b])
+    # Removing the first row does not make every later row a replacement.
+    assert preview(h)["changes"][0]["fields"] == {
+        "Playlist": ["1 track", "2 tracks"],
+        "#1": [None, "b.mp3"],
+    }
+    playlist(h, "rename", path, to=["Opening"])
+    playlist(h, "delete", ["Sets"])
+    end = playlist(h, "delete", ["Copy"])
+    assert display_catalog(end, {})["playlists"] == [
+        dict(path="Opening", parts=["Opening"], ids=[a])
+    ]
+    assert end["tracks"][b]["tags"]["filing"] == "[]"
+    assert end["tracks"][b]["sha256"] == start["tracks"][b]["sha256"]
+    archive = tmp_path / "playlists.gz"
+    with archive.open("wb") as f:
+        h.backup(f)
+    restored = list(backup_states(archive))
+    assert restored[-1]["layout"] == end["layout"]
+    for _ in range(10):
+        reverse(h)
+    assert h.state() == {**start, "revision": h.state()["revision"]}
+    for _ in range(10):
+        reverse(h, "redo")
+    assert h.state() == {**end, "revision": h.state()["revision"]}
+
+
+def test_smart_playlist_and_guards(store):
+    from libsync.projection import display_catalog
+
+    h, a, b = store
+    rule = dict(match="all", conditions=[dict(field="labels", op="is", value="HOUSE")])
+    state = playlist(h, "smart", ["New"], rule=rule)
+    assert display_catalog(state, {})["smart"][0]["ids"] == [a]
+    with pytest.raises(Problem):
+        h.sync({**state, "device": "custom", "layout": {}})
+    with pytest.raises(Problem):
+        playlist(h, "add", ["New"], ids=[a])
+    with pytest.raises(Problem):
+        playlist(h, "create", ["Bad"], ids=[b])
+    with pytest.raises(Problem):
+        playlist(h, "rules", ["New"], rule=dict(match="all", conditions=[]))
+    with pytest.raises(Problem):
+        playlist(h, "folder", ["\n"])
+    bad = dict(
+        revision=state["revision"], playlist=dict(op="delete", parts=["New"]), confirm="wrong"
+    )
+    with pytest.raises(Problem):
+        edit(h, bad)
+    assert h.state() == state
+    rule["conditions"].append(dict(field="rating", op="min", value="4"))
+    new = playlist(h, "rules", ["New"], rule=rule)
+    assert not display_catalog(new, {})["smart"][0]["ids"]
+    edit(h, dict(revision=new["revision"], ids=[a], changes=dict(rating="5")))
+    assert display_catalog(h.state(), {})["smart"][0]["ids"] == [a]
+    assert "filing" not in h.state()["tracks"][a]["tags"]

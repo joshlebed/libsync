@@ -338,6 +338,7 @@ function taggingStudio(){
       if(latest){catalog=latest;latest=null;}
       for(const [id,patch] of changes)Object.assign(tags(id),patch);
       const n=changes.size;
+      if(result.smart)catalog.smart=result.smart;
       catalog.revision=result.revision;
       clear(true);
       rebuild(false,true);

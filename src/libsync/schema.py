@@ -21,6 +21,9 @@ RECONCILIATION = {
 COMMANDS = {
     "libsync_commands": "hub TEXT NOT NULL, revision BIGINT NOT NULL, kind TEXT NOT NULL, target BIGINT NOT NULL, PRIMARY KEY(hub,revision)",
 }
+PLAYLISTS = {
+    "libsync_playlists": "hub TEXT NOT NULL, revision BIGINT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(hub,revision)",
+}
 LEDGER = "version BIGINT PRIMARY KEY, checksum TEXT NOT NULL"
 
 
@@ -40,6 +43,7 @@ def migrations(pg):
         ),
         tuple(f"CREATE TABLE IF NOT EXISTS {name} ({ddl})" for name, ddl in RECONCILIATION.items()),
         tuple(f"CREATE TABLE IF NOT EXISTS {name} ({ddl})" for name, ddl in COMMANDS.items()),
+        tuple(f"CREATE TABLE IF NOT EXISTS {name} ({ddl})" for name, ddl in PLAYLISTS.items()),
     )
 
 
@@ -112,6 +116,9 @@ def migrate(db, pg):
                 else "INSERT INTO libsync_schema VALUES (?,?)",
                 (n, checksum),
             )
+        if n == 5:
+            for name, ddl in PLAYLISTS.items():
+                check_table(db, pg, name, ddl)
         if n == 4:
             for name, ddl in COMMANDS.items():
                 check_table(db, pg, name, ddl)

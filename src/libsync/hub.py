@@ -18,7 +18,7 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 from libsync.durable import publish
-from libsync.exchange import library_index
+from libsync.exchange import check_layout, library_index
 from libsync.library import AUDIO
 from libsync.media import byte_range, chunks, metadata
 from libsync.records import owned
@@ -157,6 +157,7 @@ def backup_states(archive, *, catalog_out=None):
             or not (
                 (header["version"] == 1 and set(header) == {"version", "hub"})
                 or (header["version"] == 2 and set(header) == {"version", "hub", "catalog"})
+                or (header["version"] == 3 and set(header) - {"catalog"} == {"version", "hub"})
             )
         ):
             raise ValueError("Unsupported backup")
@@ -168,7 +169,8 @@ def backup_states(archive, *, catalog_out=None):
             item = json.loads(line.removesuffix(b","), object_pairs_hook=_unique)
             if (
                 not isinstance(item, dict)
-                or set(item) != {"hub", "revision", "at", "device", "summary", "tracks"}
+                or set(item) - {"layout"}
+                != {"hub", "revision", "at", "device", "summary", "tracks"}
                 or type(item["revision"]) is not int
                 or item["revision"] != rev
                 or item["hub"] != restored_id
@@ -178,6 +180,10 @@ def backup_states(archive, *, catalog_out=None):
             ):
                 raise ValueError("Inconsistent backup")
             _validate(item["tracks"])
+            if "layout" in item:
+                if not rev or header["version"] != 3:
+                    raise ValueError("Unexpected playlist snapshot")
+                check_layout(item["layout"])
             if rev == 1:
                 if (item["device"] == IMPORT_DEVICE) != ("catalog" in header):
                     raise ValueError("Inconsistent import metadata")
@@ -260,12 +266,22 @@ class Hub:
         else:
             db.execute("BEGIN IMMEDIATE")
 
-    def _insert(self, db, revision, at, device, summary, tracks, *, restored_id=None):
+    def _insert(self, db, revision, at, device, summary, tracks, *, restored_id=None, layout=None):
         sql = "INSERT INTO libsync_revisions VALUES (?,?,?,?,?,?)"
         db.execute(
             sql.replace("?", "%s") if self.dsn else sql,
             (revision, restored_id or self.id, at, device, summary, json.dumps(tracks)),
         )
+
+        if layout is not None:
+            check_layout(layout)
+            self.sql(
+                db,
+                "INSERT INTO libsync_playlists (hub,revision,payload) VALUES (?,?,?)",
+                restored_id or self.id,
+                revision,
+                json.dumps(layout),
+            )
 
     def _state(self, db, revision=None):
         sql = "SELECT revision,tracks,hub FROM libsync_revisions "
@@ -279,7 +295,13 @@ class Hub:
             raise Problem(404, "Unknown revision")
         if row[2] != self.id:
             raise Problem(409, "Catalog identity changed. Reconnect to the hub.")
-        return {"hub": self.id, "revision": row[0], "tracks": json.loads(row[1])}
+        state = {"hub": self.id, "revision": row[0], "tracks": json.loads(row[1])}
+        layout = self.sql(
+            db, "SELECT payload FROM libsync_playlists WHERE hub=? AND revision=?", self.id, row[0]
+        ).fetchone()
+        if layout:
+            state["layout"] = json.loads(layout[0])
+        return state
 
     def state(self, revision=None):
         with self._db() as db:
@@ -356,13 +378,20 @@ class Hub:
         restore = payload.pop("restore", None)
         with self.write() as db:
             current = self._state(db)
+            if payload.get("layout") != current.get("layout"):
+                raise Problem(409, "Use a reviewed playlist command to change playlists.")
             tracks = payload.get("tracks")
             _validate(tracks)
             old = current["tracks"]
             if restore is not None:
                 if not isinstance(restore, dict) or type(restore.get("revision")) is not int:
                     raise ValueError("Invalid restore request")
-                historical = self._state(db, restore["revision"])["tracks"]
+                snapshot = self._state(db, restore["revision"])
+                historical = snapshot["tracks"]
+                if restore.get("track") is None:
+                    payload.pop("layout", None)
+                    if "layout" in snapshot:
+                        payload["layout"] = snapshot["layout"]
                 uid = restore.get("track")
                 if uid is not None:
                     if not isinstance(uid, str) or uid not in historical:
@@ -387,7 +416,12 @@ class Hub:
 
     def append_revision(self, db, payload, *, import_catalog=None):
         """Caller owns the write transaction, including dependent receipt changes."""
-        if not isinstance(payload, dict) or set(payload) != {"hub", "revision", "device", "tracks"}:
+        if not isinstance(payload, dict) or set(payload) - {"layout"} != {
+            "hub",
+            "revision",
+            "device",
+            "tracks",
+        }:
             raise ValueError("Invalid request fields")
         tracks, device = payload["tracks"], payload["device"]
         if not _text(device) or not device.strip() or len(device) > 255:
@@ -404,13 +438,12 @@ class Hub:
         ):
             raise Problem(409, "Library changed. Review a fresh preview.")
         previous = old["tracks"]
-        if tracks == previous:
+        layout = payload.get("layout")
+        if tracks == previous and layout == old.get("layout"):
             return old
         if any("filing" in t["tags"] for t in tracks.values()):
             index = self.root / "catalog.json"
-            library_index(
-                {"tracks": tracks}, json.loads(index.read_bytes()) if index.exists() else {}
-            )
+            library_index(payload, json.loads(index.read_bytes()) if index.exists() else {})
         active = {track["sha256"] for track in previous.values()}
         for digest in {track["sha256"] for track in tracks.values()}:
             if digest in active:
@@ -426,8 +459,11 @@ class Hub:
                 raise ValueError("Import requires an empty hub")
             _check_catalog(import_catalog, tracks)
             _publish_catalog(self.root, import_catalog)
-        self._insert(db, revision + 1, _now(), device, summary, tracks)
-        return {"hub": self.id, "revision": revision + 1, "tracks": tracks}
+        self._insert(db, revision + 1, _now(), device, summary, tracks, layout=layout)
+        result = {"hub": self.id, "revision": revision + 1, "tracks": tracks}
+        if layout is not None:
+            result["layout"] = layout
+        return result
 
     def backup(self, stream, revision=None):
         """Write one state per line inside a portable gzip JSON document."""
@@ -450,14 +486,21 @@ class Hub:
                 catalog = json.loads(sidecar.read_bytes(), object_pairs_hook=_unique)
                 _check_catalog(catalog, self._state(db, 1)["tracks"])
                 header.update(version=2, catalog=catalog)
+            if self.sql(
+                db,
+                "SELECT 1 FROM libsync_playlists WHERE hub=? AND revision<=? LIMIT 1",
+                self.id,
+                last,
+            ).fetchone():
+                header["version"] = 3
             out.write(json.dumps(header)[:-1].encode() + b',"states":[\n')
             # A server-side cursor avoids buffering an entire PostgreSQL catalog.
             cursor = db.cursor(name="libsync_backup") if self.dsn else db.cursor()
             if self.dsn:
                 cursor.itersize = 1
-            sql = "SELECT revision,at,device,summary,tracks FROM libsync_revisions WHERE revision<=? ORDER BY revision"
+            sql = "SELECT r.revision,at,device,summary,tracks,p.payload FROM libsync_revisions r LEFT JOIN libsync_playlists p USING (hub,revision) WHERE r.revision<=? ORDER BY r.revision"
             cursor.execute(sql.replace("?", "%s") if self.dsn else sql, (last,))
-            for rev, at, device, summary, tracks in cursor:
+            for rev, at, device, summary, tracks, layout in cursor:
                 state = {
                     "hub": self.id,
                     "revision": rev,
@@ -466,6 +509,8 @@ class Hub:
                     "summary": summary,
                     "tracks": json.loads(tracks),
                 }
+                if layout is not None:
+                    state["layout"] = json.loads(layout)
                 out.write(json.dumps(state).encode() + (b",\n" if rev < last else b"\n"))
             out.write(b"]}")
 
@@ -473,11 +518,11 @@ class Hub:
         """Offline only. Verify every historical blob before publishing any imported state."""
         with self._db() as db:
             self._lock(db)
-            from libsync.schema import BASE
+            from libsync.schema import BASE, PLAYLISTS
 
             if self._state(db)["revision"] != 0 or any(
                 db.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone()
-                for table in BASE
+                for table in (*BASE, *PLAYLISTS)
                 if table != "libsync_revisions"
             ):
                 raise ValueError("Restore requires an empty catalog")
@@ -500,6 +545,7 @@ class Hub:
                         item["summary"],
                         item["tracks"],
                         restored_id=restored_id,
+                        layout=item.get("layout"),
                     )
                 else:
                     sql = "UPDATE libsync_revisions SET hub=?,at=? WHERE revision=0"

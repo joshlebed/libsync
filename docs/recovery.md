@@ -51,8 +51,11 @@ The first two migrations validate the existing tables and add a schema ledger
 and an arrival index. Migration 3 adds the plan and baseline tables.
 Migration 4 adds the saved command journal. Preserve `libsync_commands`
 with the revisions, prep history and review tables in full restores.
-Verify the Undo and Redo choices in History against the captured hub.
-Older binaries refuse a newer ledger. For a code rollback retain all four
+Migration 5 adds `libsync_playlists`. The first playlist command records
+a complete tree beside its revision. Revisions before that use the original
+import and track filing. Compare the playlist order, folder paths, smart
+rules and Undo and Redo choices in History against the captured hub.
+Older binaries refuse a newer ledger. For a code rollback retain all five
 migrations and the protected derivative fields in the reverted build. Never delete ledger entries to force a downgrade. A failed
 transaction rolls back the changes. If a migration rejects a version, checksum
 or table shape, keep writers stopped and inspect a restored copy. For a code
@@ -76,9 +79,10 @@ a separate reviewed recovery has reconciled all of those gaps.
 
 ## Release existing Mac helpers
 
-The hub and Mac clients use the existing snapshot format. Older helpers
-can read and sync ordinary edits. Upgrade for explicit historical restore,
-recovered checkpoint handling, reconciliation, resumable imports and USB checks. Finish any open review or file operation first. Stop the old terminal
+Deploy the hub and upgrade both Mac helpers before the first playlist
+edit. Once a revision includes a playlist tree, portable archives use
+version 3. The updated helpers also read versions 1 and 2. Older helpers
+cannot make or verify a complete backup after the first tree edit. Finish any open review or file operation first. Stop the old terminal
 launcher, or unload the login helper with
 `launchctl bootout gui/$(id -u)/org.libsync.companion`.
 

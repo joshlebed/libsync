@@ -12,7 +12,7 @@ from pathlib import Path
 import requests
 
 from libsync.client import Client, initialize
-from libsync.exchange import MAX_XML
+from libsync.exchange import MAX_XML, local_playlist
 from libsync.media import Media, chunks
 from libsync.native import Native
 from libsync.observation import capture
@@ -104,6 +104,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(200, client.status())
         elif self.command == "POST":
             if self.path.startswith("/api/rekordbox") or self.path in (
+                "/api/playlist",
                 "/api/observations",
                 "/reconcile",
             ):
@@ -154,6 +155,17 @@ class Handler(BaseHTTPRequestHandler):
                 result = self.server.native.action(body)
                 if body.get("action") == "status" and self.server.web_origin:
                     result["staging"] = self.server.web_origin + "/#staging"
+                return self.respond(200, result)
+            if self.path == "/api/playlist":
+                with client.locked():
+                    data = client.read()
+                    if data["pending"]:
+                        raise ValueError("Finish the pending sync before exporting.")
+                    client._check_folder(data)
+                    current = client.request("GET", "/catalog").json()
+                    if body.get("revision") != current["revision"]:
+                        raise ValueError("The library changed. Reload before exporting.")
+                    result = local_playlist(current, client.music, body.get("parts"))
                 return self.respond(200, result)
             if self.path == "/api/library":
                 return self.respond(200, self.server.media.browse())

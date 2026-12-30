@@ -50,6 +50,7 @@ function playlistTree({root, groups, select, enter}) {
       <button type="button" aria-label="Collapse all folders" title="Collapse all folders">
         <svg viewBox="0 0 16 16"><path d="M5 2h9v9M2 5h9v9H2ZM4.5 9.5h4"/></svg>
       </button>
+      <button type="button" id="createList" title="New playlist, folder or smart playlist" aria-label="New playlist options" aria-haspopup="menu">+</button>
     </div>
     <div class="tree-search">
       <svg viewBox="0 0 16 16"><circle cx="6.7" cy="6.7" r="4.6"/><path d="m10.2 10.2 3.8 3.8"/></svg>
@@ -81,9 +82,10 @@ function playlistTree({root, groups, select, enter}) {
     row.dataset.index = item.index;
     row.id = 'playlist-' + item.index;
     row.style.setProperty('--depth', item.depth);
-    row.title = item.parts.join(' / ');
+    const smart = !!groups[item.index].rule;
+    row.title = (smart?'Smart playlist · ':'')+item.parts.join(' / ');
     const branch = item.children.length > 0;
-    const glyph = item.folder
+    const glyph = smart ? '<path d="M8 1 10 6 15 8 10 10 8 15 6 10 1 8 6 6Z"/>' : item.folder
       ? '<path d="M1.5 4V3h5l1.5 2h6.5v8h-13Z"/>'
       : '<path d="M2 3h12M2 7h12M2 11h7"/><path d="M12 10v4l3-2Z" fill="currentColor"/>';
     row.innerHTML = `

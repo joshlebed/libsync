@@ -3,6 +3,7 @@
 import json
 import re
 
+from libsync import smart
 from libsync.exchange import library_index
 
 # Keep source paths, mapping notes and analysis data out of the browser response.
@@ -77,9 +78,10 @@ def display_tracks(state):
 def display_catalog(state, sidecar):
     """One presentation format for both the authenticated API and local backups."""
     sidecar = library_index(state, sidecar)
-    return {
+    tracks = display_tracks(state)
+    result = {
         "revision": state["revision"],
-        "tracks": display_tracks(state),
+        "tracks": tracks,
         "folders": sidecar.get("folders", []),
         "playlists": [
             {
@@ -90,3 +92,9 @@ def display_catalog(state, sidecar):
             for entry in sidecar.get("playlists", [])
         ],
     }
+    if definitions := state.get("layout", {}).get("smart"):
+        result["smart"] = [
+            {**s, "path": " / ".join(s["parts"]), "ids": smart.members(s["rule"], tracks)}
+            for s in definitions
+        ]
+    return result

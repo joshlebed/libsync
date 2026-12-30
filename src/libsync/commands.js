@@ -420,5 +420,6 @@ function catalogCommands(studio) {
       );
     }
   }
+  playlistActions({ add, registry, online, outsideInput, studio });
   return registry;
 }

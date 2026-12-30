@@ -104,6 +104,7 @@ textarea { resize:vertical }
 }
 </style>
 <link rel="stylesheet" href="/commands.css">
+<link rel="stylesheet" href="/playlists.css">
 <link rel="stylesheet" href="/tree.css">
 <link rel="stylesheet" href="/filters.css">
 <link rel="stylesheet" href="/table.css">
@@ -172,7 +173,7 @@ textarea { resize:vertical }
       <div id="rows" role="rowgroup"></div>
     </div>
     <div id="empty">Loading library…</div>
-    <div id="statusbar"><span id="summary"></span><button id="allMatches" hidden></button><button id="inLists" disabled title="Playlists containing the focused track (P)">In playlists</button><button id="resetSort" hidden></button><button id="reveal" hidden>Show playing</button></div>
+    <div id="statusbar"><span id="summary"></span><button id="allMatches" hidden></button><button id="playlistMenu" aria-haspopup="menu" title="Playlist actions">Playlists ▾</button><button id="inLists" disabled title="Playlists containing the focused track (P)">In playlists</button><button id="resetSort" hidden></button><button id="reveal" hidden>Show playing</button></div>
   </section>
   <div id="studio" role="region" aria-label="Tagging workspace" hidden>
     <div class="line studioTop"><h2>Tagging</h2><small id="scope" class="push"></small><button id="hideStudio" aria-label="Close tagging panel">×</button></div>
@@ -248,6 +249,25 @@ textarea { resize:vertical }
   <div id="fieldsList"></div>
   <div class="line"><button id="defaults">Reset layout</button><button class="primary" id="doneLayout">Done</button></div>
 </dialog>
+<dialog id="playlistExport" aria-labelledby="exportTitle">
+  <h2 id="exportTitle">Export a local playlist</h2>
+  <p id="exportStatus" role="status"></p>
+  <p>Includes the entire playlist in saved order, even when filtered. Use File → Import Playlist in Rekordbox on this Mac.</p>
+  <p class="sub">M3U8 contains file paths only. Use Rekordbox prep and the XML package for cue and grid handoffs.</p>
+  <form method="dialog" class="commandBar"><button>Close</button><a id="exportDownload" hidden>Download M3U8</a></form>
+</dialog>
+<dialog id="listMenu" role="menu" aria-label="Library actions"></dialog>
+<dialog id="listEdit" aria-labelledby="listTitle">
+  <div class="commandBar"><h2 id="listTitle"></h2><button id="listCancel">Cancel</button></div>
+  <p id="listContext" class="sub"></p>
+  <form id="listForm"><div id="listInputs"></div><button class="primary">Preview changes</button></form>
+  <div id="listReview" hidden>
+    <div id="listDiff" tabindex="0"></div>
+    <p class="sub">This changes libsync. Review native playlist edits separately in Rekordbox. Audio files stay in place.</p>
+    <div class="commandBar"><button id="listBack">Back</button><button id="listApply" class="primary">Apply changes</button></div>
+  </div>
+  <p id="listError" class="error" role="alert"></p>
+</dialog>
 <dialog id="editor" aria-labelledby="action">
   <form id="form">
     <h2 id="action"></h2>
@@ -314,6 +334,9 @@ textarea { resize:vertical }
   <p><kbd>⌘ / Ctrl C</kbd> Copy artist and title · <kbd>Shift + click</kbd> Select range</p>
   <p><kbd>Home / End</kbd> First or last · <kbd>PgUp / PgDn</kbd> Jump by a page</p>
   <p><kbd>⌘ / Ctrl</kbd> + <kbd>Enter</kbd> Save tags</p>
+  <p><kbd>L</kbd> Add to playlist · <kbd>Shift+L</kbd> New playlist · <kbd>Shift+F10</kbd> Actions</p>
+  <p><kbd>⌘ / Ctrl Shift L</kbd> New playlist from selection</p>
+  <p><kbd>Shift+R</kbd> Reposition · <kbd>Shift+Backspace</kbd> Remove from playlist · <kbd>F2</kbd> Rename</p>
   <p><kbd>P</kbd> Find the focused track in other playlists</p>
   <p><kbd>M</kbd> Match tempo ±3% and key · Repeat on reference to clear</p>
   <p><kbd>⌘ / Ctrl K</kbd> Find playlist or collection · <kbd>F</kbd> Filters</p>
@@ -446,6 +469,7 @@ textarea { resize:vertical }
 <script src="/tinykeys.js"></script>
 <script src="/registry.js"></script>
 <script src="/workspace.js"></script>
+<script src="/playlists.js"></script>
 <script src="/commands.js"></script>
 <script src="/history.js"></script>
 <script src="/tree.js"></script>
@@ -482,6 +506,10 @@ async function request(path, body) {
     method:'POST', headers:{'Content-Type':'application/json','X-libsync':'1'}, body:JSON.stringify(body)
   } : {cache:'no-store'});
   if (response.status === 409) throw Object.assign(Error('The library changed. Reload and review your selection again.'),{status:409});
+  if (!response.ok && body?.playlist && response.status === 400) {
+    const error=await response.json().catch(()=>null);
+    throw Error(error?.error || 'Check the name and selected tracks.');
+  }
   if (!response.ok) throw Error('Request failed ('+response.status+'). Reload to check the latest version.');
   const data = await response.json();
   if (data.error) throw Error(data.error);
@@ -798,9 +826,10 @@ form.onsubmit = async e => {
       Object.assign(tags(id),changes);
 
     }
+    if(result.smart)catalog.smart=result.smart;
     catalog.revision = result.revision;
     editor.close();
-    rebuild(false);
+    rebuild(false,!!result.smart);
     if (visible.length) move(current); else search.focus();
     notify('Saved revision '+result.revision+' · '+edit.ids.length+' updated');
   } catch (error) { $('failure').textContent = error.message; }

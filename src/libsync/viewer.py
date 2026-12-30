@@ -247,7 +247,7 @@ class Viewer(desk.Handler):
                 self.wfile.write(page)
             return
         elif asset := re.fullmatch(
-            r"/(?:tree|filters|table|studio|spotify|tinykeys|registry|commands|history|workspace)\.(js|css)",
+            r"/(?:tree|filters|table|studio|spotify|tinykeys|registry|commands|playlists|history|workspace)\.(js|css)",
             self.path,
         ):
             try:

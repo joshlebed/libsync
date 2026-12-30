@@ -484,11 +484,12 @@ def test_migration_is_transactional_and_repeatable(stage, monkeypatch):
         assert restored.row(pick["id"]) == before
         assert restored.hub.state()["revision"] == 0
     with h.write() as db:
-        db.execute("INSERT INTO libsync_schema VALUES (5,'unknown')")
+        future = len(real(bool(h.dsn))) + 1
+        db.execute(f"INSERT INTO libsync_schema VALUES ({future},'unknown')")
     with pytest.raises(ValueError, match="version"):
         reopen(stage)
     with h.write() as db:
-        db.execute("DELETE FROM libsync_schema WHERE version=5")
+        db.execute(f"DELETE FROM libsync_schema WHERE version={future}")
         db.execute("UPDATE libsync_schema SET checksum='changed' WHERE version=2")
     with pytest.raises(ValueError, match="checksum"):
         reopen(stage)
@@ -629,7 +630,7 @@ def test_full_restore_preserves_raw_store_and_portable_v2_keeps_only_catalog(tmp
     from libsync.catalog import edit
     from libsync.hub import IMPORT_DEVICE
     from libsync.review_plans import dispatch
-    from libsync.schema import BASE, COMMANDS, RECONCILIATION
+    from libsync.schema import BASE, COMMANDS, PLAYLISTS, RECONCILIATION
     from libsync.spotify_cache import Spotify
 
     def raw(dsn):
@@ -637,7 +638,7 @@ def test_full_restore_preserves_raw_store_and_portable_v2_keeps_only_catalog(tmp
             db.execute("SET TRANSACTION READ ONLY")
             return {
                 name: sorted(db.execute(f"SELECT * FROM {name}").fetchall())
-                for name in (*BASE, *RECONCILIATION, *COMMANDS, "libsync_schema")
+                for name in (*BASE, *RECONCILIATION, *COMMANDS, *PLAYLISTS, "libsync_schema")
             }
 
     def files(root):

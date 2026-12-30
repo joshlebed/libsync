@@ -1,3 +1,23 @@
+/* Shared before/after rows for saved history and the original playlist review. */
+function drawChanges(list, changes, fields = {}, value = (v) => v ?? "—") {
+  list.replaceChildren();
+  for (const change of changes) {
+    const item = node("article", "");
+    item.append(node("strong", "", change.name));
+    for (const [field, [from, to]] of Object.entries(change.fields)) {
+      const row = node("div", "changeRow");
+      row.append(
+        node("small", "", fields[field] || field),
+        node("span", "", value(from)),
+        node("span", "changeArrow", "→"),
+        node("span", "nextValue", value(to)),
+      );
+      item.append(row);
+    }
+    list.append(item);
+  }
+}
+
 /* One shared catalog history, separate from the in-tab Tagging draft. */
 function savedHistory() {
   const log = $("log"),
@@ -114,22 +134,7 @@ function savedHistory() {
       const result = await request("/edit", { direction, revision });
       if (id !== generation || !log.open) return;
       const list = $("reverseFields");
-      list.replaceChildren();
-      for (const change of result.changes) {
-        const item = node("article", "");
-        item.append(node("strong", "", change.name));
-        for (const [field, [from, to]] of Object.entries(change.fields)) {
-          const row = node("div", "changeRow");
-          row.append(
-            node("small", "", fields[field] || field),
-            node("span", "", value(from)),
-            node("span", "changeArrow", "→"),
-            node("span", "nextValue", value(to)),
-          );
-          item.append(row);
-        }
-        list.append(item);
-      }
+      drawChanges(list, result.changes, fields, value);
       const n = result.changes.length;
       $("reverseTitle").textContent = names[direction] + " · " + result.title;
       $("reverseDetails").textContent =
@@ -137,7 +142,13 @@ function savedHistory() {
         result.target +
         " · " +
         n +
-        (n === 1 ? " track" : " tracks") +
+        (result.title === "Edit playlists"
+          ? n === 1
+            ? " destination"
+            : " destinations"
+          : n === 1
+            ? " track"
+            : " tracks") +
         " · Reviewing revision " +
         revision;
       $("reverseError").textContent = "";

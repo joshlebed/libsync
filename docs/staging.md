@@ -174,8 +174,13 @@ labels without removing audio. Use [History](catalog.md#undo-and-redo)
 in the catalog to review undo or redo of an approved filing. Admission
 of the audio itself remains separate. Repeat the
 assisted import and manually reconcile any native removals. The original
-playlist index is immutable. Approved membership changes live in versioned
-track records and follow the portable catalog backup.
+playlist index is immutable. [Playlist edits](catalog.md#edit-playlists)
+save the reviewed order and folder structure in the catalog. Approved
+filing changes appear on top of that order. Both follow the portable backup.
+When managed tracks are out of order, reorder them in Rekordbox and check
+a fresh export. M3U8 imports carry paths only. For a new track with cues
+or a grid from another Mac, import the prepared XML and verify the marks
+before accepting the handoff.
 
 Keep one Mac active. Before **Offer handoff**, bring USB edits back to
 Rekordbox, make a full native backup and verify all previously published

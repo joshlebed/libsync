@@ -17,6 +17,7 @@ def bundle(soulseek=False):
         "tinykeys",
         "registry",
         "commands",
+        "playlists",
         "history",
         "tree",
         "filters",

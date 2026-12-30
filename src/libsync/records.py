@@ -20,6 +20,7 @@ SYSTEM_TAGS = frozenset(
         "cleanup",
         "playlists",
         "filing",
+        "orderRevision",
         "review",
         "rekordbox_id",
         "mapping",

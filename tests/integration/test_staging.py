@@ -43,6 +43,23 @@ def preview(stage):
 
 
 @media
+def test_batch_rejects_playlist_folder_collisions_before_render(tmp_path):
+    stage = Staging(Hub(tmp_path / "hub"))
+    wav = tmp_path / "Artist - New.wav"
+    tone(wav, 230)
+    upload(stage, wav)
+    assert stage.process_one()
+    (row,) = stage.status()["items"]
+    draft = row["draft"]
+    draft["playlists"] = [["Sets"], ["Sets", "Night"]]
+    stage.save_draft(row["id"], row["version"], draft)
+    with pytest.raises(ValueError, match="New.*regular playlist"):
+        preview(stage)
+    assert stage.hub.state()["revision"] == 0
+    assert not list(stage.hub.blobs.iterdir())
+
+
+@media
 def test_archive_and_review(tmp_path):
     stage = Staging(Hub(tmp_path / "hub"))
     wav = tmp_path / "one.wav"

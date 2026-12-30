@@ -165,7 +165,19 @@ class Spotify:
         )
         if results:
             lists = []
-            for pid, (parts, _) in self.links.items():
+            revision = self.hub.state()
+            index = library_index(revision, self.imported)
+            by_source = {
+                tuple(p.get("source") or p.get("parts") or [p["path"]]): p
+                for p in index.get("playlists", [])
+                if "layout" not in revision or "source" in p
+            }
+            links = {}
+            for pid, (original, _) in self.links.items():
+                entry = by_source.get(tuple(original))
+                parts = (entry.get("parts") or [entry["path"]]) if entry else original
+                if entry:
+                    links[pid] = (parts, set(entry["ids"]))
                 info = state.get("checks", {}).get(pid, {})
                 saved = cache.get(pid, {})
                 items = saved.get("items", [])
@@ -183,24 +195,18 @@ class Spotify:
                         selected=pid in state.get("selected", self.links),
                     )
                 )
-            result.update(lists=lists, issues=self.issues, rows=[])
+            removed = [
+                dict(name=" / ".join(self.links[pid][0]), reason="Local playlist removed")
+                for pid in self.links.keys() - links.keys()
+            ]
+            result.update(lists=lists, issues=[*self.issues, *removed], rows=[])
             if cache:
-                revision = self.hub.state()
-                # Keep original mapping identities when another folder gains the same leaf name.
-                index = library_index(revision, self.imported)
-                members = {
-                    tuple(p.get("parts") or [p["path"]]): set(p["ids"]) for p in index["playlists"]
-                }
-                links = {
-                    pid: (parts, members.get(tuple(parts), set()))
-                    for pid, (parts, _) in self.links.items()
-                }
                 result.update(
                     revision=revision["revision"],
                     rows=compare(
                         revision["tracks"],
                         links,
-                        cache,
+                        {pid: row for pid, row in cache.items() if pid in links},
                     ),
                 )
         return result

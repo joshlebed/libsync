@@ -95,6 +95,12 @@ def test_deliberate_handoff(tmp_path):
         assert str(second.client.music) in target.find("COLLECTION/TRACK").get("Location")
         assert len(target.findall(".//TEMPO")) == 2
         assert target.find(".//POSITION_MARK").get("Name") == "Loop"
+        # Without audio properties the native importer can reanalyze and lose all marks.
+        attrs = target.find("COLLECTION/TRACK").attrib
+        assert attrs["AverageBpm"] == "124.0"
+        assert attrs["Kind"] == "MP3 File" and attrs["BitRate"] == "320"
+        assert int(attrs["Size"]) == next(second.client.music.iterdir()).stat().st_size
+        assert int(attrs["TotalTime"]) > 0 and int(attrs["SampleRate"]) > 0
         second_xml = ET.tostring(target)
         target.find(".//TEMPO").set("Bpm", "129.2")
         conflict = second.observe(ET.tostring(target))
@@ -531,3 +537,64 @@ def test_hardware_evidence_belongs_to_signed_version_and_device(tmp_path):
         received = b.status()["entries"][0]
         assert not received["ready"] and not received["trials"]["checks"]
         assert not received["trials"]["returned"]
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg unavailable")
+def test_reviewed_playlist_order_and_desktop_export(tmp_path):
+    from test_library_sync import sync
+
+    from libsync import viewer
+    from libsync.catalog import edit
+
+    hub = Hub(tmp_path / "hub")
+    for index in range(2):
+        folder = tmp_path / str(index)
+        folder.mkdir()
+        wav = folder / f"Test - Pulse {index}.wav"
+        tone(wav, 300 + index * 90)
+        stage = Staging(hub)
+        with wav.open("rb") as f:
+            stage.receive(wav.name, f, wav.stat().st_size, origin="upload")
+        assert stage.process_one()
+        row = next(r for r in stage.status()["items"] if r["state"] == "review")
+        stage.commit(stage.preview([row])["token"])
+    with running(catalog.serve(hub, "local")) as port:
+        root = tmp_path / "mac"
+        initialize(root, "mac", port)
+        client = Client(root, "local")
+        device = Native(client)
+        move(device, "claim")
+        sync(client)
+        ids = list(hub.state()["tracks"])
+        cmd = dict(
+            revision=2,
+            playlist=dict(parts=["import", "new batch"], op="move", ids=[ids[1]], position=1),
+        )
+        edit(hub, {**cmd, "confirm": edit(hub, cmd)["token"]})
+        sync(client, "server")
+        device.observe(EMPTY)
+        batch = move(device, "prepare", token=move(device, "plan", ids=ids)["token"])
+        doc = ET.parse(Path(batch["directory"]) / "libsync.xml")
+        doc.find("PRODUCT").set("Name", "rekordbox")
+        assert batch["playlists"][0]["ids"] == ids[::-1]
+        assert set(device.observe(ET.tostring(doc.getroot()))["valid"]) == set(ids)
+        playlist = doc.find(".//NODE[@Type='1']")
+        playlist[:] = list(playlist)[::-1]
+        assert not device.observe(ET.tostring(doc.getroot()))["valid"]
+        with running(viewer.desktop(client, "https://fixture.invalid:8788")) as port:
+            url = f"http://127.0.0.1:{port}"
+            headers = {"Origin": url, "X-libsync": "1"}
+
+            def export():
+                return requests.post(
+                    url + "/api/playlist",
+                    headers=headers,
+                    json={"parts": cmd["playlist"]["parts"], "revision": 3},
+                )
+
+            paths = export().json()["paths"]
+            assert paths == [
+                str(client.music / hub.state()["tracks"][uid]["name"]) for uid in ids[::-1]
+            ]
+            Path(paths[0]).unlink()
+            assert export().status_code == 409

@@ -8,6 +8,7 @@ patch from a browser. A revision outside this journal ends the undo chain.
 import hashlib
 import json
 
+from libsync import playlists
 from libsync.hub import Problem
 from libsync.projection import labels
 
@@ -18,6 +19,7 @@ _KINDS = {
     "tagging": ("Save tagging session", _METADATA - {"comments"}),
     "approved": ("Approve tracks", _METADATA | {"review"}),
     "dismissed": ("Dismiss tracks", _METADATA | {"review"}),
+    "playlist": ("Edit playlists", {"filing", "playlists", "prep", "orderRevision"}),
     "filing": ("File arrivals", {"filing", "playlists", "prep", "labels"}),
 }
 _CONFLICT = "Library changed. Reload and review the command again."
@@ -62,7 +64,10 @@ def record(hub, state, kind):
         if current["revision"] != state["revision"] or state["hub"] != hub.id:
             raise Problem(409, _CONFLICT)
         count = sum(1 for _ in _changes(current["tracks"], state["tracks"], kind))
-        if not count:
+        if current.get("layout") != state.get("layout"):
+            if kind != "playlist":
+                raise ValueError("Unexpected playlist change")
+        elif not count:
             return current
         result = hub.append_revision(db, {**state, "device": title})
         _journal(hub, db, result["revision"], kind, result["revision"])
@@ -148,11 +153,19 @@ def reverse(hub, payload):
         target, kind = selected
         source = target if direction == "undo" else target - 1
         dest = target - 1 if direction == "undo" else target
-        before = current["tracks"]
-        if before != hub._state(db, source)["tracks"]:
+        original = hub._state(db, source)
+        if current != {**original, "revision": rev}:
             raise Problem(409, _CONFLICT)
-        after = hub._state(db, dest)["tracks"]
-        changes = list(_preview(before, after, kind))
+        after = hub._state(db, dest)
+        changes = list(_preview(current["tracks"], after["tracks"], kind))
+        if kind == "playlist":
+            changes = list(
+                playlists.diff(
+                    playlists.layout(hub, current), playlists.layout(hub, after), current
+                )
+            )
+        elif after.get("layout") != current.get("layout"):
+            raise Problem(409, _CONFLICT)
         title = _KINDS[kind][0]
         preview = dict(
             direction=direction, revision=rev, target=target, title=title, changes=changes
@@ -163,6 +176,6 @@ def reverse(hub, payload):
         if payload["confirm"] != token or not changes:
             raise Problem(409, _CONFLICT)
         device = f"{direction.title()} revision {target} · {title}"
-        result = hub.append_revision(db, {**current, "tracks": after, "device": device})
+        result = hub.append_revision(db, {**after, "revision": rev, "device": device})
         _journal(hub, db, result["revision"], direction, target)
         return {"revision": result["revision"]}

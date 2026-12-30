@@ -213,7 +213,8 @@ function makeRow({id,pos},i) {
     row.append(cell);
   }
   row.onfocus=()=>{followCursor=true; if(current!==i) {current=anchor=i; paint();}};
-  row.onmousedown=e=>{if(e.button===0)e.preventDefault();};
+  row.draggable=true;
+  row.onmousedown=e=>{if(e.button===0&&(e.shiftKey||e.target.closest('input,button')))e.preventDefault();};
   row.onclick=e=>{
     const from=anchor;
     move(i);
@@ -443,10 +444,11 @@ function rebuild(initial,refresh=false) {
     return folders.get(key);
   }
   for(const parts of catalog.folders||[])folder(parts);
-  for(const list of catalog.playlists) {
+  for(const list of [...catalog.playlists,...(catalog.smart||[])]) {
     const parts=list.parts?.length?list.parts:list.path.split(' / ');
     const ids=list.ids.filter(id=>Object.hasOwn(catalog.tracks,id));
-    groups.push({path:list.path,parts,ids});
+    groups.push({path:list.path,parts,ids,rule:list.rule});
+    if(list.rule)continue;
     for(let n=1;n<parts.length;n++) {
       const parent=folder(parts.slice(0,n));
       for(const id of ids) parent.ids.add(id);
@@ -473,7 +475,7 @@ function rebuild(initial,refresh=false) {
   $('views').replaceChildren();
   $('view').replaceChildren();
   groups.forEach((group,i)=>{
-    $('view').add(new Option((group.folder?'▸ ':'')+group.path,i));
+    $('view').add(new Option((group.folder?'▸ ':group.rule?'✦ ':'')+group.path,i));
     if(i>=3)return;
     const button=node('button');
     button.append(node('span','clip',group.path),node('small','',group.ids.length.toLocaleString()));
@@ -515,7 +517,7 @@ function memberships() {
     };
     options.append(button);
   });
-  if(!options.children.length)options.textContent='No imported playlists contain this track.';
+  if(!options.children.length)options.textContent='No playlists contain this track.';
   $('members').showModal();
 }
 function reveal() {

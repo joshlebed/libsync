@@ -470,3 +470,38 @@ def test_attach_stops_renamed_or_replaced_candidates(attached_seed):
         client.preview()
     assert not client.status()["pending"]
     assert pending.read_bytes() == b"changed"
+
+
+def test_playlist_only_history_across_clients_and_restore(lab, tmp_path):
+    from libsync.catalog import edit
+    from libsync.projection import display_catalog
+
+    hub, a, b = lab
+    seed(a, b)
+
+    def change(op, **extras):
+        body = dict(revision=hub.state()["revision"], playlist=dict(op=op, parts=["Set"], **extras))
+        edit(hub, {**body, "confirm": edit(hub, body)["token"]})
+
+    change("create")
+    sync(a)
+    assert a.read()["state"] == hub.state()
+    ids = list(hub.state()["tracks"])
+    change("add", ids=ids)
+    change("move", ids=[ids[1]], position=1)
+    sync(b, "server")
+    sync(a, "server")
+    assert b.read()["state"] == a.read()["state"] == hub.state()
+    assert display_catalog(hub.state(), {})["playlists"][0]["ids"] == ids[::-1]
+    archive = b.root / "backups/catalog.json.gz"
+    restored = Hub(tmp_path / "recovered")
+    for blob in hub.blobs.iterdir():
+        shutil.copy(blob, restored.blobs)
+    restored.restore(archive)
+    assert restored.state() == hub.state()
+    a.restore(2)
+    assert display_catalog(hub.state(), {})["playlists"][0]["ids"] == []
+    a.restore(1)
+    assert "layout" not in hub.state()
+    sync(b, "server")
+    assert a.read()["state"] == b.read()["state"] == hub.state()

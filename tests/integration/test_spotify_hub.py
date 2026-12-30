@@ -604,3 +604,21 @@ def test_new_tracks_exclusions_and_login_expiry(tmp_path, fake, monkeypatch):
     assert not result["lists"][1]["fetched"]
     sp.disconnect()
     assert not sp.status()["rows"]
+
+
+def test_renaming_preserves_spotify_identity_not_copies(tmp_path):
+    from libsync.catalog import edit
+
+    hub = library(tmp_path)
+    provider = Spotify(hub, "test.invalid", "")
+
+    def change(op, parts, **kwargs):
+        cmd = dict(revision=hub.state()["revision"], playlist=dict(op=op, parts=parts, **kwargs))
+        edit(hub, {**cmd, "confirm": edit(hub, cmd)["token"]})
+
+    first = ["Crates", "Morning"]
+    change("rename", first, to=["Wake up"])
+    change("duplicate", ["Wake up"], to=["Morning"])
+    assert provider.status()["lists"][0]["parts"] == ["Wake up"]
+    change("delete", ["Wake up"])
+    assert any(item["reason"] == "Local playlist removed" for item in provider.status()["issues"])

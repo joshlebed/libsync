@@ -100,3 +100,16 @@ def test_reject_invalid_exports(tmp_path):
     ):
         with pytest.raises(ValueError):
             parse_export(invalid)
+
+
+def test_local_playlist_checks_full_order_and_bytes(tmp_path):
+    from libsync.exchange import local_playlist
+
+    state, music = selection(tmp_path)
+    a, b = state["tracks"]
+    state.update(playlists=[], smart=[dict(parts=["Live"], ids=[b, a, b])])
+    paths = local_playlist(state, music, ["Live"])["paths"]
+    assert [Path(p).name for p in paths] == [state["tracks"][k]["name"] for k in [b, a, b]]
+    Path(paths[0]).write_bytes(b"changed")
+    with pytest.raises(ValueError, match="Sync"):
+        local_playlist(state, music, ["Live"])

@@ -10,6 +10,10 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 
+from mutagen.mp3 import MP3, HeaderNotFoundError
+
+from libsync import smart
+
 INBOX = ["import", "new batch"]
 XML_FIELDS = {
     "title": "Name",
@@ -44,10 +48,72 @@ def playlist_key(parts: object) -> tuple[str, ...]:
     return tuple(normalized(x) for x in parts)
 
 
+def check_layout(layout):
+    """A full tree snapshot. The original revision-one index stays immutable."""
+    if (
+        not isinstance(layout, dict)
+        or set(layout) != {"playlists", "folders", "smart"}
+        or not all(isinstance(v, list) for v in layout.values())
+    ):
+        raise ValueError("Invalid playlist snapshot")
+    paths = set()
+    for parts in layout["folders"]:
+        paths.add(playlist_key(parts))
+    for entry in layout["playlists"]:
+        if (
+            not isinstance(entry, dict)
+            or set(entry) - {"source"} != {"parts", "ids", "path"}
+            or not isinstance(entry["parts"], list)
+            or not all(isinstance(p, str) for p in entry["parts"])
+            or not isinstance(entry["ids"], list)
+            or not all(isinstance(uid, str) for uid in entry["ids"])
+            or entry["path"] != " / ".join(entry["parts"])
+        ):
+            raise ValueError("Invalid playlist")
+        if "source" in entry:
+            playlist_key(entry["source"])
+        paths.add(playlist_key(entry["parts"]))
+    for entry in layout["smart"]:
+        if not isinstance(entry, dict) or set(entry) != {"parts", "rule"}:
+            raise ValueError("Invalid smart playlist")
+        key = playlist_key(entry["parts"])
+        if key in paths:
+            raise ValueError("A playlist or folder already uses this name")
+        paths.add(key)
+        smart.check(entry["rule"])
+
+
+class FilingPaths:
+    """Check new destinations against the whole tree, including this batch."""
+
+    def __init__(self, index, smart_lists):
+        self.folders = {playlist_key(p) for p in index.get("folders", [])}
+        self.regular = {
+            playlist_key(p.get("parts") or [p["path"]]) for p in index.get("playlists", [])
+        }
+        self.smart = {playlist_key(p["parts"]) for p in smart_lists}
+
+    def include(self, parts):
+        key = playlist_key(parts)
+        if key in self.regular:
+            return
+        parents = {key[:n] for n in range(1, len(key))}
+        if (
+            key in self.smart
+            or key in self.folders
+            or any(parent in self.regular or parent in self.smart for parent in parents)
+        ):
+            raise ValueError("Choose a regular playlist. Check " + " / ".join(parts))
+        self.folders.update(parents)
+        self.regular.add(key)
+
+
 def library_index(state, imported):
     """Project versioned membership on top of the immutable revision-one index."""
     tracks = state["tracks"]
-    if not any("filing" in t["tags"] for t in tracks.values()):
+    if layout := state.get("layout"):
+        imported = {**imported, "playlists": layout["playlists"], "folders": layout["folders"]}
+    elif not any("filing" in t["tags"] for t in tracks.values()):
         return imported
     playlists = []
     folders = list(imported.get("folders", []))
@@ -64,6 +130,7 @@ def library_index(state, imported):
             if "filing" in t["tags"]
         )
     )
+    paths = FilingPaths(imported, layout["smart"] if layout else [])
     for _, uid, raw in changes:
         desired = json.loads(raw)
         if not isinstance(desired, list) or len(desired) > 1000:
@@ -75,6 +142,7 @@ def library_index(state, imported):
         for parts in desired:
             key = playlist_key(parts)
             if key not in lookup:
+                paths.include(parts)
                 for n in range(1, len(parts)):
                     if parts[:n] not in folders:
                         folders.append(parts[:n])
@@ -227,6 +295,23 @@ def _items(state, music, ids, *, checking=False):
         yield uid, item, path
 
 
+def local_playlist(catalog, music, parts):
+    """Download a static playlist. Only a local helper can resolve and check these paths."""
+    key = playlist_key(parts)
+    matches = [
+        p
+        for p in catalog["playlists"] + catalog.get("smart", [])
+        if playlist_key(p["parts"]) == key
+    ]
+    if len(matches) != 1 or not matches[0]["ids"]:
+        raise ValueError("Choose one nonempty, unambiguous playlist")
+    ids = matches[0]["ids"]
+    checked = {uid: str(path) for uid, _, path in _items(catalog, music, list(dict.fromkeys(ids)))}
+    if any("\n" in p or "\r" in p for p in checked.values()):
+        raise ValueError("Unsupported line break in local path")
+    return {"paths": [checked[uid] for uid in ids]}
+
+
 def _location(path):
     return "file://localhost" + quote(str(path), safe="/")
 
@@ -264,6 +349,21 @@ def inspect_export(state, music, ids, export):
             ).hexdigest(),
         )
     return dict(xml=export["sha256"], tracks=rows)
+
+
+def _audio_fields(path):
+    """Match the audio properties Rekordbox expects when reading a prepared grid."""
+    try:
+        info = MP3(path).info
+    except HeaderNotFoundError:
+        return {}
+    return dict(
+        Kind="MP3 File",
+        Size=str(path.stat().st_size),
+        TotalTime=str(round(info.length)),
+        BitRate=str(round(info.bitrate / 1000)),
+        SampleRate=str(info.sample_rate),
+    )
 
 
 def package(state, music, ids, directory, *, baseline=None, imported=None, handoff=None):
@@ -311,12 +411,19 @@ def package(state, music, ids, directory, *, baseline=None, imported=None, hando
         ref = references[uid] = str(len(references) + 1)
         attrs = {v: track["tags"][k] for k, v in XML_FIELDS.items() if track["tags"].get(k)}
         xml_track = ET.SubElement(
-            collection, "TRACK", TrackID=ref, Location=_location(path), **attrs
+            collection,
+            "TRACK",
+            TrackID=ref,
+            Location=_location(path),
+            **_audio_fields(path),
+            **attrs,
         )
         if handoff and uid in handoff and uid not in previous:
             prepared = handoff[uid]
             if prepared["sha256"] != track["sha256"]:
                 raise ValueError("Different handoff audio")
+            if prepared["tempo"] and prepared["tempo"][0].get("Bpm"):
+                xml_track.set("AverageBpm", prepared["tempo"][0]["Bpm"])
             for item in prepared["tempo"]:
                 ET.SubElement(xml_track, "TEMPO", item)
             for item in prepared["cues"]:

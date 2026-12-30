@@ -620,3 +620,106 @@ def test_command_rejects_stale_preview(library):
         expect(p.locator("#reverseConfirm")).to_be_disabled()
         assert hub.state()["tracks"][uid]["tags"]["genre"] == "Dub"
         browser.close()
+
+
+@pytest.mark.skipif(os.getenv("LIBSYNC_BROWSER_TEST") != "1", reason="requires browser")
+def test_playlist_interactions(library):
+    from playwright.sync_api import expect, sync_playwright
+
+    hub, url, _ = library
+    errors = []
+    with sync_playwright() as pw:
+        webkit = os.getenv("LIBSYNC_WEBKIT")
+        browser = pw.webkit.launch() if webkit else pw.chromium.launch()
+        page = browser.new_page(viewport={"width": 1250, "height": 780})
+        page.set_default_timeout(4000)
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(url)
+        row = page.locator("#rows .track")
+        dialog = page.locator("#listEdit")
+        press = page.keyboard.press
+
+        def action(label):
+            page.get_by_role("menuitem", name=label).click()
+
+        def apply(rev, preview=True):
+            if preview:
+                dialog.get_by_text("Preview changes").click()
+            expect(page.locator("#listDiff")).to_be_visible()
+            assert hub.state()["revision"] == rev - 1
+            dialog.get_by_text("Apply changes").click()
+            expect(page.locator("#revision")).to_have_text("Revision " + str(rev))
+
+        row.first.click()
+        press("Shift+l")
+        dialog.get_by_label("Name").fill("Night")
+        apply(2)
+        expect(page.locator("#title")).to_have_text("Night")
+        page.locator("#views button").first.click()
+        tree = page.get_by_role("treeitem", name="Night", exact=True)
+        expect(row).to_have_count(2)
+        if webkit:
+            row.first.click()
+            press("l")
+            apply(3)
+        else:
+            row.first.drag_to(tree)
+            apply(3, False)
+        row.last.click(button="right")
+        action("Add to playlist")
+        apply(4)
+        tree.click()
+        expect(row).to_have_count(2)
+        if webkit:
+            row.last.click()
+            press("Shift+r")
+            apply(5)
+        else:
+            row.last.drag_to(row.first, target_position={"x": 65, "y": 3})
+            apply(5, False)
+        expect(row.first).to_contain_text("Second")
+        row.first.focus()
+        press("Shift+F10")
+        action("Remove from playlist")
+        dialog.get_by_text("Preview changes").click()
+        expect(page.locator("#listDiff")).to_contain_text("Second")
+        expect(page.locator("#listDiff")).to_be_visible()
+        press("Escape")
+        assert hub.state()["revision"] == 5
+        row.first.focus()
+        press("Shift+Backspace")
+        apply(6)
+        expect(row).to_have_count(1)
+        press("Control+z")
+        page.locator("#reverseConfirm").click()
+        expect(row).to_have_count(2)
+        tree.click(button="right")
+        expect(page.get_by_role("menuitem", name="Rename or move")).to_be_visible()
+        page.mouse.click(1, 1)
+        expect(page.locator("#listMenu")).to_be_hidden()
+        page.locator("#views button").first.click()
+        tree.focus()
+        press("F2")
+        expect(dialog.get_by_label("Name")).to_have_value("Night")
+        dialog.get_by_label("Name").fill("Club / early")
+        apply(8)
+        page.locator("#createList").click()
+        action("New smart playlist")
+        dialog.get_by_label("Name").fill("New favorites")
+        dialog.get_by_label("Field", exact=True).select_option("title")
+        dialog.get_by_label("Condition value").fill("First")
+        apply(9)
+        expect(row).to_have_count(1)
+        expect(row.first).to_contain_text("First")
+        page.reload()
+        page.get_by_role("treeitem", name="New favorites").click()
+        expect(row).to_have_count(1)
+        page.set_viewport_size({"width": 390, "height": 820})
+        page.locator("#playlistMenu").click()
+        action("Edit smart rules")
+        dialog.get_by_label("Condition value").fill("Second")
+        assert dialog.evaluate("el=>el.scrollWidth<=el.clientWidth")
+        apply(10)
+        expect(row.first).to_contain_text("Second")
+        assert not errors
+        browser.close()

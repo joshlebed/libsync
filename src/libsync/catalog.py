@@ -13,7 +13,14 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
 
-from libsync import commands, library_state, observation_store, review_plans, stage_routes
+from libsync import (
+    commands,
+    library_state,
+    observation_store,
+    playlists,
+    review_plans,
+    stage_routes,
+)
 from libsync.autofill import AutoFill
 from libsync.cleanup import Cleanup
 from libsync.hub import Hub, Problem, _Handler, _unique
@@ -46,6 +53,13 @@ def change_labels(tags, values, operation):
     return result
 
 
+def _response(state):
+    result = {"revision": state["revision"]}
+    if state.get("layout", {}).get("smart"):
+        result["smart"] = display_catalog(state, {})["smart"]
+    return result
+
+
 def edit_session(hub, revision, patches):
     """Apply the reviewed per-track fields in a single optimistic revision."""
     if type(revision) is not int or not isinstance(patches, dict) or not patches:
@@ -65,10 +79,17 @@ def edit_session(hub, revision, patches):
             raise ValueError
         state["tracks"][uid]["tags"].update(fields)
     new = commands.record(hub, state, "tagging")
-    return {"revision": new["revision"]}
+    return _response(new)
 
 
 def edit(hub, payload):
+    if isinstance(payload, dict) and "playlist" in payload:
+        try:
+            return playlists.review(hub, payload)
+        except (KeyError, TypeError, AttributeError) as exc:
+            raise Problem(400, "Invalid playlist command") from exc
+        except ValueError as exc:
+            raise Problem(400, str(exc) or "Invalid playlist") from exc
     if isinstance(payload, dict) and "direction" in payload:
         return commands.reverse(hub, payload)
     if isinstance(payload, dict) and set(payload) == {"revision", "patches"}:
@@ -111,7 +132,7 @@ def edit(hub, payload):
             tags.setdefault("labels", labels(tags))
         tags.update(updates)
     new = commands.record(hub, state, changes.get("review", "edit"))
-    return {"revision": new["revision"], **({"labels": adjusted} if adjusted else {})}
+    return {**_response(new), **({"labels": adjusted} if adjusted else {})}
 
 
 @lru_cache(maxsize=512)

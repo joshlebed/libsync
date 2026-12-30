@@ -359,9 +359,10 @@ class Client:
                 tracks,
                 f"Restored from revision {revision}",
                 restore={"revision": int(revision), "track": track},
+                restore_layout=snapshot.get("layout"),
             )
 
-    def start(self, data, current, local, tracks, summary, *, restore=None):
+    def start(self, data, current, local, tracks, summary, *, restore=None, restore_layout=None):
         self.check_lineage(data["state"], current)
         _validate(tracks)
         visible = managed(data, tracks)
@@ -392,6 +393,8 @@ class Client:
         job = dict(before=local, server=current, tracks=tracks, summary=summary, run=str(uuid4()))
         if restore:
             job["restore"] = restore
+            if restore.get("track") is None:
+                job["restore_layout"] = restore_layout
         self.save(pending=job)
         return self.finish(data, job)
 
@@ -409,8 +412,10 @@ class Client:
         if state["hub"] != old["hub"]:
             raise ValueError("Unexpected server")
         self.check_lineage(data["state"], state)
-        expected = old["revision"] + int(old["tracks"] != tracks)
-        if state == old and tracks != old["tracks"]:
+        layout = job.get("restore_layout", old.get("layout"))
+        changed = old["tracks"] != tracks or old.get("layout") != layout
+        expected = old["revision"] + int(changed)
+        if state == old and changed:
             if self.inventory(data) != job["before"]:
                 self.save(pending=None)
                 raise ValueError("Local files changed before commit. Review again.")
@@ -424,7 +429,11 @@ class Client:
                 raise
         if state["revision"] > expected:
             state = self.request("GET", f"/state/{expected}").json()
-        if state["revision"] != expected or state["tracks"] != tracks:
+        if (
+            state["revision"] != expected
+            or state["tracks"] != tracks
+            or state.get("layout") != layout
+        ):
             if self.inventory(data) == job["before"]:
                 self.save(pending=None)
             raise ValueError("Conflicting server update. Review again.")
@@ -447,11 +456,18 @@ class Client:
                 if (
                     prior
                     and revision["revision"] == prior["revision"]
-                    and revision["tracks"] != prior["tracks"]
+                    and (
+                        revision["tracks"] != prior["tracks"]
+                        or revision.get("layout") != prior.get("layout")
+                    )
                 ):
                     raise ValueError("Divergent history. Keep the existing backup.")
                 required.update(t["sha256"] for t in revision["tracks"].values())
-            if revision["revision"] != expected or revision["tracks"] != tracks:
+            if (
+                revision["revision"] != expected
+                or revision["tracks"] != tracks
+                or revision.get("layout") != layout
+            ):
                 raise ValueError("Backup did not match commit")
             for sha in required:
                 self.cache(sha)
@@ -460,7 +476,7 @@ class Client:
         now = datetime.now(UTC).isoformat()
         entry = dict(at=now, summary=job["summary"], revision=expected)
         self.save(
-            state={k: state[k] for k in ("hub", "revision", "tracks")},
+            state=state,
             tags={},
             pending=None,
             log=[entry, *data["log"]],
