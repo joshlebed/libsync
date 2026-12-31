@@ -12,8 +12,7 @@ on:
       - 'uv.lock'
       - 'Makefile'
       - 'deploy/**'
-      - 'scripts/check_full.py'
-      - 'scripts/helper_release.py'
+      - 'scripts/*.py'
       - 'package*.json'
 
 permissions:

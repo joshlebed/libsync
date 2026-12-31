@@ -35,3 +35,19 @@ edits. Separate the following claims in a handoff.
 Keep local environment details and artifacts out of the repository.
 Only use an explicitly configured disposable lab for live application
 tests. An unavailable desktop need not prevent the offline suite.
+
+## Changed files and run evidence
+
+`make verify-changed` includes committed work since the merge base with
+`origin/main`, plus staged, unstaged and untracked files. When already on
+that base it includes the last commit. Use `make verify-changed BASE=<ref>`
+to choose a base explicitly. Unknown changes select the full suite. A
+documentation-only diff uses style, JavaScript and Python unit checks.
+Focused integrations need the same tools as the full rehearsal.
+
+Both this command and `make check-full` print a private report path under
+Git's metadata directory. Each report records commit, content digest,
+dirty flag, both lockfile digests and suite counts. A change between
+the starting and ending snapshots invalidates the run. Ignored files,
+external tools and edits undone between snapshots are outside this
+comparison. Keep raw XML test reports private.

@@ -1,7 +1,6 @@
 """Require the complete rehearsal, including the optional integrations."""
 
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -10,6 +9,7 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 from playwright.sync_api import sync_playwright
+from verification import postgres_bin
 
 
 def check(command, **kw):
@@ -17,7 +17,7 @@ def check(command, **kw):
 
 
 def suite(tmp, name, *tests, **env):
-    report = tmp / (name + ".xml")
+    report = (Path(sys.argv[1]) if len(sys.argv) == 2 else tmp) / (name + ".xml")
     check(
         [sys.executable, "-m", "pytest", "-q", "--junitxml", report, *tests],
         env={**os.environ, **env},
@@ -44,11 +44,7 @@ def main():
             "LIBSYNC_PG_BIN",
         }:
             os.environ.pop(k)
-    pg = os.environ.get("LIBSYNC_PG_BIN")
-    if not pg:
-        if not shutil.which("pg_config"):
-            raise SystemExit("Set LIBSYNC_PG_BIN to the directory containing initdb and pg_ctl.")
-        pg = subprocess.check_output(["pg_config", "--bindir"], text=True).strip()
+    pg = postgres_bin()
     os.environ.update(LIBSYNC_PG_BIN=str(Path(pg).resolve()), LIBSYNC_BROWSER_TEST="1")
     print(
         sys.version,

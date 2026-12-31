@@ -21,3 +21,5 @@ build/
 
 deploy.local.mk
 node_modules/
+
+.test-browsers/
