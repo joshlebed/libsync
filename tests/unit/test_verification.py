@@ -169,3 +169,57 @@ esac
             assert not (root / ".git/call").exists()
             assert not v.git(remote, "for-each-ref")
             (root / "pending").unlink(missing_ok=True)
+
+
+def test_lab_registration_is_explicit_and_checkout_local(repo, monkeypatch):
+    import dev
+
+    root, git = repo
+    monkeypatch.setattr(dev, "ROOT", root)
+    monkeypatch.delenv("PORTABLE", raising=False)
+    with pytest.raises(ValueError, match="No disposable"):
+        dev.main("verify-native")
+    git("config", "libsync.lab", "relative")
+    with pytest.raises(ValueError, match="Repair"):
+        dev.main("doctor")
+    adapter = root / "trusted adapter"
+    adapter.write_text('#!/bin/sh\necho "$1" >called\nexit 13\n')
+    adapter.chmod(0o700)
+    git("config", "libsync.lab", str(adapter))
+    monkeypatch.setenv("PORTABLE", "1")
+    with pytest.raises(ValueError, match="No disposable"):
+        dev.main("verify-native")
+    monkeypatch.delenv("PORTABLE")
+    assert dev.main("verify-native") == 13
+    assert (root / "called").read_text().strip() == "verify-native"
+    with pytest.raises(ValueError, match="Unknown"):
+        dev.main("deploy")
+
+
+def test_status_never_promotes_a_focused_or_stale_pass(repo, capsys):
+    import dev
+
+    root, _ = repo
+
+    def check(expected):
+        dev.status(root)
+        assert "Portable rehearsal " + expected in capsys.readouterr().out
+
+    def simulate(folder, record):
+        names = ["selected"] if record["target"] == "changed" else ["full", "webkit"]
+        for name in names:
+            (folder / (name + ".xml")).write_text("<suite><testcase/></suite>")
+
+    verify.execute(root, "changed", simulate)
+    check("no full result")
+    verify.execute(root, "full", simulate)
+    check("passed")
+    (root / "uv.lock").write_text("changed")
+    verify.execute(root, "changed", simulate)
+    check("unconfirmed or stale")
+    latest = max(verify.runs(root).glob("*/summary.json"))
+    passed = json.loads(latest.read_text())
+    latest.write_text(json.dumps(dict(passed, selection=["full"], suites={})))
+    check("unknown")
+    latest.write_text("{")
+    check("unknown")

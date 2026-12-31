@@ -28,6 +28,23 @@ def save(folder, record):
     tmp.replace(folder / "summary.json")
 
 
+def complete(record):
+    full = record.get("target") == "full" or record.get("selection") == ["full"]
+    expected = {"full", "webkit"} if full else {"selected"}
+    suites = record.get("suites")
+    return (
+        isinstance(suites, dict)
+        and set(suites) == expected
+        and all(
+            isinstance(s, dict)
+            and type(s.get("total")) is int
+            and s["total"] > 0
+            and s.get("skipped") == s.get("failed") == 0
+            for s in suites.values()
+        )
+    )
+
+
 def execute(root, target, action):
     folder = runs(root) / (str(time.time_ns()) + "-" + uuid4().hex[:8])
     folder.mkdir(parents=True, mode=0o700)
@@ -48,15 +65,7 @@ def execute(root, target, action):
                     record["suites"][path.stem] = {"error": "incomplete report"}
         if record["source"] != record["end"]:
             raise ValueError("Source changed during verification. Run again.")
-        expected = (
-            {"full", "webkit"}
-            if target == "full" or record.get("selection") == ["full"]
-            else {"selected"}
-        )
-        suites = record["suites"]
-        if set(suites) != expected or any(
-            not s.get("total") or s["skipped"] or s["failed"] for s in suites.values()
-        ):
+        if not complete(record):
             raise ValueError("Missing, failed or skipped tests. Check the report and rerun.")
         record["state"] = "passed"
     except BaseException as error:

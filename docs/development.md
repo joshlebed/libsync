@@ -1,17 +1,29 @@
 # First development session
 
-Use a disposable shell on macOS or Linux with Git, make, uv, Node 22+
+Use a disposable shell on macOS or Linux with Python 3.9+, Git, make, uv, Node 22+
 with npm, and FFmpeg with libmp3lame. Python 3.13 matches CI. Start in
 the repository root. Keep provider credentials and production environment
 variables out of the shell. The default tests need no external accounts.
 
 ```sh
-uv sync --locked --python 3.13 --extra hub --extra soulseek --group rehearsal
-npm ci --ignore-scripts
+make status
+make setup
+make doctor
 .venv/bin/pytest -q tests/integration/test_commands.py -k sqlite
 make check
 npm run check
 ```
+
+`make setup` installs Python 3.13 with the locked hub, Soulseek and rehearsal
+dependencies, reinstalls Node packages and installs Chromium and WebKit.
+On Linux, provision browser system packages if missing using
+`.venv/bin/playwright install-deps chromium webkit` in a development
+environment where system installs are allowed. Setup preserves other Python extras. For a minimal offline setup use
+`uv sync --locked --python 3.13 --extra hub --extra soulseek --group rehearsal`
+and `npm ci --ignore-scripts` instead. The portable doctor checks the full
+environment, including external OpenSSL, FFmpeg and PostgreSQL 17 tools.
+Set `LIBSYNC_PG_BIN` if `pg_config --bindir` points elsewhere. Missing
+PostgreSQL or browser binaries still allow the focused SQLite check.
 
 The focused example exercises real catalog edits using disposable SQLite.
 The rehearsal group installs browser bindings and the encrypted fixture
@@ -19,6 +31,25 @@ dependencies. The [full rehearsal](library-lab.md#automated-rehearsal)
 also needs browser binaries and PostgreSQL tools. Add the analysis extra
 only for the standalone scripts on supported platforms. Use the installed
 `.venv/bin` commands so an implicit environment sync cannot prune extras.
+
+## Optional local lab
+
+Run `make help` for the command list. Without a lab, `make verify-full`
+runs the portable rehearsal and `make verify-native` stops before attempting
+any interaction. `make status` reports the portable result separately.
+
+To add a trusted, disposable lab, register its reviewed executable with
+`git config --local libsync.lab "$ABSOLUTE_ADAPTER_PATH"` in this checkout.
+The adapter receives one target name from the checkout root. It provides
+setup, doctor, verify-changed, verify-compat, verify-full and verify-native.
+Register only a driver that checks its target and refuses working libraries.
+Linked worktrees share this Git setting. Use `make setup PORTABLE=1` and
+pass `PORTABLE=1` on subsequent commands to bypass the adapter there.
+Native checks stay unavailable in portable mode.
+Remove registration with `git config --local --unset libsync.lab`.
+`make check-full` and `make deploy` always use the current shell's tools.
+If the adapter supplies private caches, use its environment wrapper for
+those commands. Running setup does not change your shell.
 
 ## Trace one change
 

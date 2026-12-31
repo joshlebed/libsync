@@ -4,8 +4,8 @@
    This public repository contains both the current DJ app and older CLI
    tools. The app refreshes Spotify on the hub. The separate CLI can
    write Spotify playlists. Never run a provider command to test the app.
-2. Follow [development setup](docs/development.md). Start with `make check`
-   in an installed checkout. No account, .env or music collection is needed.
+2. Follow [development setup](docs/development.md). Run `make status`, `make setup`
+   on first use, then `make doctor` and `make check`. No account, .env or music collection is needed.
    Use synthetic XML, generated tones, stub providers and disposable stores.
 3. Find the owner and test in [architecture](docs/architecture.md). Read
    [state transitions](docs/state-machines.md) before changing a writer and

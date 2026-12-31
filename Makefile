@@ -1,7 +1,7 @@
 .PHONY: help sync sync-check sync-overwrite analyze test
 
 help: ## Show this help message
-	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' Makefile | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
 
 test: ## Run the test suite
 	uv run pytest
@@ -22,18 +22,21 @@ analyze: ## Analyze Rekordbox library (key distribution, unplaylisted tracks)
 check-full: ## All suites on the disposable PostgreSQL cluster and both browser engines
 	.venv/bin/python scripts/verify.py full
 
-.PHONY: verify-compat
+.PHONY: setup doctor status verify-full verify-native verify-compat verify-changed
+setup: ## Install locked packages and browsers
+doctor: ## Diagnose local tools without installing
+status: ## Show source and portable verification status
+verify-full: ## Run the full offline suite with available lab checks
+verify-native: ## Drive the registered disposable Rekordbox lab
 verify-compat: ## Rehearse upgrades, mixed readers, recovery and helper installation
-	.venv/bin/python scripts/verify.py compat
-
-.PHONY: verify-changed
 verify-changed: ## Check committed and local work, optionally set BASE
-	.venv/bin/python scripts/verify.py changed
+setup doctor status verify-full verify-native verify-compat verify-changed:
+	@python3 -B scripts/dev.py "$@"
 
 .PHONY: check-style
 check-style:
-	.venv/bin/ruff check src tests scripts/check_full.py scripts/verif*.py scripts/helper_release.py deploy/hub_requirements.py
-	.venv/bin/ruff format --check src tests scripts/check_full.py scripts/verif*.py scripts/helper_release.py deploy/hub_requirements.py
+	.venv/bin/ruff check src tests scripts/check_full.py scripts/verif*.py scripts/dev.py scripts/helper_release.py deploy/hub_requirements.py
+	.venv/bin/ruff format --check src tests scripts/check_full.py scripts/verif*.py scripts/dev.py scripts/helper_release.py deploy/hub_requirements.py
 	.venv/bin/mypy --strict --follow-imports=silent src/libsync/records.py src/libsync/durable.py src/libsync/drafts.py
 
 check: check-style ## Check code and run offline tests in an installed checkout

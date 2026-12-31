@@ -100,9 +100,8 @@ to inspect it. Use a fresh store for another rehearsal.
 
 ## Automated rehearsal
 
-Install Node.js 22 or later. Run `npm ci --ignore-scripts`,
-`uv sync --locked --python 3.13 --extra hub --extra soulseek --group rehearsal` and
-`.venv/bin/playwright install chromium webkit`. On Linux provision the system libraries for Playwright as in CI. Install PostgreSQL 17 tools,
+Follow [development setup](development.md) and run `make doctor`.
+Install PostgreSQL 17 tools,
 OpenSSL and FFmpeg with libmp3lame. Set `LIBSYNC_PG_BIN` if pg_config
 is missing or points at another installation. Install both bundled browsers even if system Chrome
 is available. Export PLAYWRIGHT_BROWSERS_PATH to the same absolute

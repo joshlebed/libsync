@@ -126,7 +126,11 @@ def source(root):
                 value = hashlib.sha256(os.fsencode(os.readlink(p))).hexdigest()
             elif stat.S_ISREG(mode):
                 with p.open("rb") as f:
-                    value = hashlib.file_digest(f, "sha256").hexdigest()
+                    # "make status" can run before setup on a system Python 3.9.
+                    content = hashlib.sha256()
+                    while block := f.read(1024 * 1024):
+                        content.update(block)
+                    value = content.hexdigest()
             else:
                 raise ValueError("Unexpected file type in verification inputs")
         digest.update(json.dumps([name, mode & 0o170111, value]).encode() + b"\n")

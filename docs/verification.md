@@ -2,6 +2,9 @@
 
 | Question | Command from this checkout | Limits |
 | --- | --- | --- |
+| Which source was tested? | `make status` | Compares the last portable run and latest full rehearsal with this checkout. Lab results have a separate report. |
+| Did the full development loop pass? | `make verify-full` | Includes additional simulations with a registered lab. Never drives Rekordbox. |
+| Can a lab installation export? | `make verify-native` | Requires a registered disposable lab. Inspect the driver and the collection first. |
 | Does the Python change pass locally? | `make check` | Ruff, selected strict mypy modules and pytest. Read every skip reason. |
 | Does a browser command still work? | `npm run check` plus the matching integration test from [architecture](architecture.md) | Node tests and selected typing and formatting checks alone do not run a browser. |
 | Can I reproduce a specific failure? | `.venv/bin/pytest -x -q --tb=short tests/integration/test_commands.py -k sqlite` | Replace the test and filter with the failing case. Preserve the input and seed. |
