@@ -36,10 +36,14 @@ verify-changed: ## Check committed and local work, optionally set BASE
 setup doctor status verify-full verify-native verify-compat verify-changed sandbox diagnose reproduce:
 	@python3 -B scripts/dev.py "$@"
 
+.PHONY: boundaries
+boundaries: ## Map import cycles or see direct callers with MODULE=staging
+	@python3 -B scripts/boundaries.py
+
 .PHONY: check-style
 check-style:
-	.venv/bin/ruff check src tests scripts/check_full.py scripts/verif*.py scripts/dev.py scripts/helper_release.py deploy/hub_requirements.py
-	.venv/bin/ruff format --check src tests scripts/check_full.py scripts/verif*.py scripts/dev.py scripts/helper_release.py deploy/hub_requirements.py
+	.venv/bin/ruff check src tests scripts/check_full.py scripts/verif*.py scripts/dev.py scripts/boundaries.py scripts/helper_release.py deploy/hub_requirements.py
+	.venv/bin/ruff format --check src tests scripts/check_full.py scripts/verif*.py scripts/dev.py scripts/boundaries.py scripts/helper_release.py deploy/hub_requirements.py
 	.venv/bin/mypy --strict --follow-imports=silent src/libsync/records.py src/libsync/durable.py src/libsync/drafts.py
 
 check: check-style ## Check code and run offline tests in an installed checkout

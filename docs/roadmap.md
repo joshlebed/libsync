@@ -18,5 +18,8 @@ and restored its seed. This was a bounded application test. Other versions,
 production enablement, real two-device prep and physical player checks require
 separate evidence. Direct writes remain opt-in.
 
+See the [module review](architecture.md#review-module-boundaries) for the
+refactoring order and the tests that protect each change.
+
 Update this list when a question changes. Put stable design decisions in
 [decisions](decisions/0001-evidence.md) and implementation history in Git.

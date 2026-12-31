@@ -7,7 +7,8 @@
 2. Follow [development setup](docs/development.md). Run `make status`, `make setup`
    on first use, then `make doctor` and `make check`. No account, .env or music collection is needed.
    Use synthetic XML, generated tones, stub providers and disposable stores.
-3. Find the owner and test in [architecture](docs/architecture.md). Read
+3. Find the owner and test in [architecture](docs/architecture.md).
+   Trace imports with `make boundaries MODULE=staging`. Read
    [state transitions](docs/state-machines.md) before changing a writer and
    [compatibility](docs/compatibility.md) before changing persisted data.
    Use [contributor conventions](CONTRIBUTING.md) for commands and undo.
