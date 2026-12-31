@@ -31,3 +31,26 @@ fails, the installer also refuses to swap the helper while that job is
 pending. Isolate and preserve the affected workspace, including its job,
 and rehearse recovery with a compatible reader on a private copy. Never
 clear the pending flag by hand or replay the operation as a new sync.
+
+## Rehearse a mixed release
+
+Run `make verify-compat` with the [full tools](development.md). It checks
+historical archive fixtures, the operator vocabulary accepted by the older
+reader, helper installation, undo, browser editing and PostgreSQL recovery.
+The frozen vocabulary models one specific incompatibility. For a new format,
+exercise actual old binaries on synthetic archives as well.
+
+1. Before letting any older helper sync, check **every** archived revision
+   with a compatible reader. If extended conditions are already present,
+   keep older helpers offline and upgrade them before resuming. Otherwise
+   finish pending sync and review jobs. Record exact installed versions and
+   rehearse restore before deploying. For a first tree upgrade follow the
+   [version 3 procedure](recovery.md#release-existing-mac-helpers) too.
+2. Ship the hub with `LIBSYNC_EXTENDED_RULES` unset. The hub refuses new
+   extended conditions, including imports. Reading history stays enabled.
+3. Upgrade and verify every helper, including infrequently used machines.
+   Confirm each can read synthetic extended history. Only then set
+   `LIBSYNC_EXTENDED_RULES=1` in the private hub environment and redeploy.
+   Reload the editor and test a reviewed rule.
+4. Turning the switch off restricts future edits. After the first extended
+   write, use an extended-capable reader for recovery and rollback.

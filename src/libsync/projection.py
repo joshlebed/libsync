@@ -92,6 +92,8 @@ def display_catalog(state, sidecar):
             for entry in sidecar.get("playlists", [])
         ],
     }
+    if smart.extended_rules():
+        result["extendedRules"] = True
     if definitions := state.get("layout", {}).get("smart"):
         result["smart"] = [
             {**s, "path": " / ".join(s["parts"]), "ids": smart.members(s["rule"], tracks)}

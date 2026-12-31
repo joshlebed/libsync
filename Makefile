@@ -22,6 +22,10 @@ analyze: ## Analyze Rekordbox library (key distribution, unplaylisted tracks)
 check-full: ## All suites on the disposable PostgreSQL cluster and both browser engines
 	.venv/bin/python scripts/verify.py full
 
+.PHONY: verify-compat
+verify-compat: ## Rehearse upgrades, mixed readers, recovery and helper installation
+	.venv/bin/python scripts/verify.py compat
+
 .PHONY: verify-changed
 verify-changed: ## Check committed and local work, optionally set BASE
 	.venv/bin/python scripts/verify.py changed
@@ -40,11 +44,14 @@ lab: ## Two disposable libraries on loopback, no Spotify or preexisting database
 
 -include deploy.local.mk
 .PHONY: deploy
-deploy: check ## Push the current branch, update the private hub and verify authentication
+deploy: ## Push the current branch, update the private hub and verify authentication
 	@test -n "$(HUB_HOST)" && test -n "$(HUB_STORE)" && test -n "$(HUB_REPO)"
-	@test -z "$$(git status --porcelain)"
-	@branch=$$(git symbolic-ref --short HEAD) && git push origin "$$branch" && \
-	ssh "$(HUB_HOST)" "set -e; cd '$(HUB_REPO)'; test -z \"\$$(git status --porcelain)\"; \
+	@changes=$$(git status --porcelain --untracked-files=all) && test -z "$$changes"
+	@branch=$$(git symbolic-ref --short HEAD) && case "$$branch" in *[!A-Za-z0-9_./-]*) exit 1;; esac && \
+	verified=$$(git rev-parse HEAD) && \
+	make check-full && test "$$(git rev-parse HEAD)" = "$$verified" && \
+	changes=$$(git status --porcelain --untracked-files=all) && test -z "$$changes" && git push origin "$$verified:refs/heads/$$branch" && \
+	ssh "$(HUB_HOST)" "set -e; cd '$(HUB_REPO)'; clean() { changes=\$$(git status --porcelain --untracked-files=all); test -z \"\$$changes\"; }; clean; \
 	test \"\$$(git symbolic-ref --short HEAD)\" = '$$branch' || { echo 'Hub branch differs from deployment branch' >&2; exit 1; }; \
-	git pull --ff-only origin '$$branch'; test \"\$$(git rev-parse HEAD)\" = \"$$(git rev-parse HEAD)\"; \
+	git pull --ff-only origin '$$branch'; clean; test \"\$$(git rev-parse HEAD)\" = '$$verified'; \
 	sh deploy/server.sh '$(HUB_STORE)' '$(HUB_WEB)' '$(HUB_OWNER)'"

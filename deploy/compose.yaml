@@ -27,6 +27,7 @@ services:
       db:
         condition: service_healthy
     environment:
+      LIBSYNC_EXTENDED_RULES: "${LIBSYNC_EXTENDED_RULES:-0}"
       LIBSYNC_DSN: postgresql://postgres:${DB_PASSWORD:?}@db/libsync
       LIBSYNC_HUB_TOKEN: ${LIBSYNC_HUB_TOKEN:?}
       LIBSYNC_SPOTIFY_CLIENT_ID: ${LIBSYNC_SPOTIFY_CLIENT_ID:-}

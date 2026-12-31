@@ -121,6 +121,10 @@ def compare(catalog, native, previous):
             row.update(
                 choices=["pull", "push"], reason="Different rules. Choose which one to keep."
             )
+        if a and not catalog.get("extendedRules") and smart.requires_upgrade(a):
+            if set(row["choices"]) & {"pull", "adopt"}:
+                choices = [choice for choice in row["choices"] if choice == "push"]
+                row.update(choices=choices, suggest="", reason=smart.UPGRADE)
         if b:
             try:
                 smart.check_native(b)

@@ -113,6 +113,8 @@ def _change(tree, command, tracks):
     key = playlist_key(parts)
     if op in ("smart", "rules"):
         smart.check_native(command["rule"])
+        if not smart.extended_rules() and smart.requires_upgrade(command["rule"]):
+            raise ValueError(smart.UPGRADE)
     if op in ("create", "folder", "smart"):
         _destination(tree, parts, folder=op == "folder")
         if op == "folder":

@@ -34,9 +34,14 @@ function ruleEditor(root, rule) {
     comments: "Comments",
     ...numeric,
   };
+  const available = (key) =>
+    catalog.extendedRules || ["is", "contains", "excludes"].includes(key);
   if (
     rule?.conditions.some(
-      (c) => !Object.hasOwn(fields, c.field) || ["min", "max"].includes(c.op),
+      (c) =>
+        !Object.hasOwn(fields, c.field) ||
+        ["min", "max"].includes(c.op) ||
+        !available(c.op),
     )
   ) {
     root.append(
@@ -82,7 +87,7 @@ function ruleEditor(root, rule) {
               ends: "ends with",
             },
       ))
-        op.add(new Option(label, key));
+        if (available(key)) op.add(new Option(label, key));
       value.type = number ? "number" : "text";
       value.step = "1";
       value.min = "0";

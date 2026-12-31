@@ -81,9 +81,9 @@ def verify(folder, record):
         LIBSYNC_DATA_DIR=str(folder / "data"),
         LIBSYNC_BROWSER_TEST="1",
     )
-    groups = (
-        ["full"] if record["target"] == "full" else selection([], changes(ROOT, os.getenv("BASE")))
-    )
+    groups = [record["target"]]
+    if groups == ["changed"]:
+        groups = selection([], changes(ROOT, os.getenv("BASE")))
     record["selection"] = groups
     print("Selected", *groups, flush=True)
 
@@ -99,13 +99,21 @@ def verify(folder, record):
         env["LIBSYNC_PG_BIN"] = postgres_bin()
     report = folder / "selected.xml"
     tests = focused_tests(groups)
+    if groups == ["compat"]:
+        tests += [
+            "tests/integration/test_compatibility.py",
+            "tests/integration/test_commands.py",
+            "tests/integration/test_helper_release.py",
+            "tests/integration/test_recovery.py",
+            "tests/integration/test_catalog.py::test_playlist_interactions",
+        ]
     run(sys.executable, "-m", "pytest", "-q", "--junitxml", str(report), *tests)
 
 
 if __name__ == "__main__":
     os.umask(0o077)
-    if sys.argv[1:] not in (["full"], ["changed"]):
-        raise SystemExit("Expected full or changed")
+    if sys.argv[1:] not in (["full"], ["changed"], ["compat"]):
+        raise SystemExit("Expected full, changed or compat")
     try:
         execute(ROOT, sys.argv[1], verify)
     except (ValueError, subprocess.CalledProcessError) as exc:

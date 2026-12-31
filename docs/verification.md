@@ -51,3 +51,13 @@ dirty flag, both lockfile digests and suite counts. A change between
 the starting and ending snapshots invalidates the run. Ignored files,
 external tools and edits undone between snapshots are outside this
 comparison. Keep raw XML test reports private.
+
+## Release gate
+
+`make deploy` requires a clean branch and runs a fresh `make check-full`.
+It checks the commit and clean state again before pushing the tested commit
+and checks that same commit on the hub before rebuilding. Run
+`make verify-compat` while developing changes to persisted data. Its cases
+also run in the full rehearsal. A passing rehearsal cannot confirm installed
+helper versions, live storage, a current checkpoint or hardware acceptance.
+Follow the [release procedure](recovery.md) separately.

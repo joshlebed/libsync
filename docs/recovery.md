@@ -79,6 +79,8 @@ a separate reviewed recovery has reconciled all of those gaps.
 
 ## Release existing Mac helpers
 
+For new operators within version 3, follow the [mixed release procedure](compatibility.md#rehearse-a-mixed-release).
+
 Deploy the hub and upgrade both Mac helpers before the first playlist
 edit. Once a revision includes a playlist tree, portable archives use
 version 3. The updated helpers also read versions 1 and 2. Older helpers

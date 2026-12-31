@@ -118,3 +118,54 @@ def test_missing_or_partial_results_cannot_pass(repo, xml):
 
     with pytest.raises(ValueError, match="Missing"):
         verify.execute(repo[0], "full", partial)
+
+
+def test_deploy_pins_checked_commit_before_any_external_action(repo, monkeypatch):
+    import shutil
+
+    root, git = repo
+    shutil.copyfile(verify.ROOT / "Makefile", root / "Makefile")
+    git("add", "Makefile")
+    git("commit", "-qm", "install")
+    remote = root / ".git/fixture.git"
+    git("init", "--bare", str(remote))
+    git("remote", "add", "origin", str(remote))
+    git("config", "status.showUntrackedFiles", "no")
+    tools = root / ".git/bin"
+    tools.mkdir()
+    make = shutil.which("make")
+    assert make
+    for name, script in {
+        "make": """
+test "$1" = check-full || exit 2
+case "$RESULT" in
+  fail) exit 3 ;;
+  edit) touch pending ;;
+  move) git -c user.name=test -c user.email=dev@example.invalid -c commit.gpgsign=false commit --allow-empty -qm moved ;;
+  pass) exit 0 ;;
+esac
+""",
+        "ssh": 'echo "$*" >.git/call',
+    }.items():
+        file = tools / name
+        file.write_text("#!/bin/sh\n" + script)
+        file.chmod(0o700)
+    monkeypatch.setenv("PATH", f"{tools}:/usr/bin:/bin")
+    for key in ("HUB_REPO", "HUB_HOST", "HUB_STORE"):
+        monkeypatch.setenv(key, "unused")
+    for result in ("fail", "edit", "move", "pass"):
+        monkeypatch.setenv("RESULT", result)
+        code = subprocess.run([make, "deploy"], cwd=root).returncode
+        if result == "pass":
+            assert code == 0
+            head = v.git(root, "rev-parse", "HEAD")
+            assert (
+                v.git(remote, "rev-parse", v.git(root, "symbolic-ref", "HEAD").decode().strip())
+                == head
+            )
+            assert head.decode().strip() in (root / ".git/call").read_text()
+        else:
+            assert code
+            assert not (root / ".git/call").exists()
+            assert not v.git(remote, "for-each-ref")
+            (root / "pending").unlink(missing_ok=True)

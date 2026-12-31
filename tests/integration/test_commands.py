@@ -257,13 +257,14 @@ def test_smart_playlist_and_guards(store):
     assert "filing" not in h.state()["tracks"][a]["tags"]
 
 
-def test_rule_refresh_protects_imports_and_reverses_the_whole_batch(store):
+def test_rule_refresh_protects_imports_and_reverses_the_whole_batch(store, monkeypatch):
     import json
 
     from libsync.playlists import layout
     from libsync.spotify_compare import LEGACY_NAME, REMOTE_ID
 
     h, a, b = store
+    monkeypatch.setenv("LIBSYNC_EXTENDED_RULES", "1")
     original = h.state()
     index = h.root / "catalog.json"
     index.write_text(

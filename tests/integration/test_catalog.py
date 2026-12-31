@@ -623,7 +623,8 @@ def test_command_rejects_stale_preview(library):
 
 
 @pytest.mark.skipif(os.getenv("LIBSYNC_BROWSER_TEST") != "1", reason="requires browser")
-def test_playlist_interactions(library):
+def test_playlist_interactions(library, monkeypatch):
+    monkeypatch.delenv("LIBSYNC_EXTENDED_RULES", raising=False)
     from playwright.sync_api import expect, sync_playwright
 
     hub, url, _ = library
@@ -706,7 +707,12 @@ def test_playlist_interactions(library):
         page.locator("#createList").click()
         action("New smart playlist")
         dialog.get_by_label("Name").fill("New favorites")
+        dialog.get_by_label("Field", exact=True).select_option("year")
+        expect(dialog.get_by_label("Comparison").locator("option")).to_have_text(["is"])
         dialog.get_by_label("Field", exact=True).select_option("title")
+        expect(dialog.get_by_label("Comparison").locator("option")).to_have_text(
+            ["is", "contains", "excludes"]
+        )
         dialog.get_by_label("Condition value").fill("First")
         apply(9)
         expect(row).to_have_count(1)
@@ -719,7 +725,17 @@ def test_playlist_interactions(library):
         action("Edit smart rules")
         dialog.get_by_label("Condition value").fill("Second")
         assert dialog.evaluate("el=>el.scrollWidth<=el.clientWidth")
+        # The next revision rebuilds the server's cached catalog with the flag on.
+        monkeypatch.setenv("LIBSYNC_EXTENDED_RULES", "1")
         apply(10)
         expect(row.first).to_contain_text("Second")
+        page.set_viewport_size({"width": 1250, "height": 780})
+        page.reload()
+        page.locator("#createList").click()
+        action("New smart playlist")
+        dialog.get_by_label("Field", exact=True).select_option("year")
+        expect(dialog.get_by_label("Comparison").locator("option")).to_have_text(
+            ["is", "is not", "greater than", "less than"]
+        )
         assert not errors
         browser.close()

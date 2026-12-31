@@ -282,7 +282,7 @@ local link. None of these actions writes to Spotify or Rekordbox.
 ### Smart playlists and local export
 
 Use **New smart playlist** to combine up to ten conditions with **all** or
-**any**. For example, choose genre contains House and year greater than
+**any**. Extended comparisons require a [coordinated helper upgrade](compatibility.md#rehearse-a-mixed-release). For example, choose genre contains House and year greater than
 2020. Supported text fields are artist, title, album, genre, label, key
 and comments. Compare year, duration in seconds and play count as whole
 numbers. Older unsupported rules remain readable. Results follow saved

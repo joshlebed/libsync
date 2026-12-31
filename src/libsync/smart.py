@@ -1,6 +1,7 @@
 """Live catalog views. Never infer native intelligent rules from XML membership."""
 
 import math
+import os
 import re
 import unicodedata
 
@@ -12,6 +13,18 @@ NUMBER = {"year", "bpm", "rating", "duration", "plays"}
 # them, but only offer conditions with a lossless native representation.
 NATIVE_TEXT = {"artist", "title", "album", "genre", "label", "key", "comments"}
 NATIVE_NUMBER = {"year", "duration", "plays"}
+
+
+def extended_rules():
+    return os.getenv("LIBSYNC_EXTENDED_RULES") == "1"
+
+
+def requires_upgrade(rule):
+    # The first version 3 reader could only handle these native operators.
+    return any(row["op"] not in ("is", "contains", "excludes") for row in rule["conditions"])
+
+
+UPGRADE = "Upgrade all Mac helpers before enabling extended playlist conditions."
 
 
 def check_native(rule):
