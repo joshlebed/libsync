@@ -204,7 +204,8 @@ in its original tab.
   this Mac's sessions.
 - **Rekordbox** opens [assisted import and handoff](staging.md#assisted-import).
   Keep the original library and source exports. A catalog edit never
-  updates the native database directly.
+  updates the native database on its own. A configured Mac can
+  [write reviewed filing to a closed library](#file-directly-in-rekordbox).
 - **Library State** compares saved evidence. **State** on a track selects
   that track. Return with **‹ Library** or Option+Left.
 - **Saved copy** is read-only. The player prefers a local file matching
@@ -307,20 +308,68 @@ on those tracks. The [XML format](https://cdn.rekordbox.com/files/20200410160904
 omits the definition, so even a regular playlist can have matching results.
 Keep using [assisted import](staging.md#assisted-import) for track preparation.
 
-### Refresh Rekordbox rules (experimental)
+### Connect the Rekordbox database
 
-**Use disposable libraries only.** Direct rule exchange has been exercised
-on encrypted test databases. A real Rekordbox reopen after a connector
-write is still required before using it with a working collection.
+Direct writes are optional and off by default. They have been checked on
+Rekordbox 6.8.8 with a generated test library: Rekordbox reopened, kept
+every edit through later saves and exported the expected collection.
+Rehearse on a disposable library and keep a full native backup before
+using them with a working collection. Other versions are refused.
 
 The Mac helper needs the optional `rekordbox` extra, a matching hub build,
-a local Rekordbox 6.8.8 database with automatic sync disabled and an
-independently authorized SQLCipher credential. Only the Mac helper reads
-`LIBSYNC_REKORDBOX_DIR` (absolute, physical folder containing `master.db`
-and `masterPlaylists6.xml`) and `LIBSYNC_REKORDBOX_KEY_FILE` (absolute path
-to a private credential file owned by the current user, mode 0600). Leave
-these unset without authorized access. The standard helper leaves the
-button disabled. Never put a credential in the browser or repository.
+a local Rekordbox 6.8.8 database with automatic sync disabled and the
+SQLCipher key of your own installation. See
+[how Rekordbox 6 encrypts its database](https://github.com/liamcottle/pioneer-rekordbox-database-encryption).
+Only the Mac helper reads `LIBSYNC_REKORDBOX_DIR` (absolute, physical
+folder containing `master.db` and `masterPlaylists6.xml`) and
+`LIBSYNC_REKORDBOX_KEY_FILE` (absolute path to a private file with the
+key, owned by the current user, mode 0600). The standard helper leaves
+both features disabled. Never put the key in the browser or repository.
+
+Every write follows the same steps. The helper requires Rekordbox and
+its agent to be closed, copies the database and playlist index to its
+private workspace, edits the copy, reads it back and only then replaces
+the originals. It keeps the original pair together in
+`rekordbox/rules-backup-*` in the helper workspace. If
+`rekordbox/rules-interrupted` exists, keep Rekordbox closed. Preserve the
+current files, inspect the recovery folder named by that marker and
+restore the verified pair together before clearing it. Never combine a
+database from one copy with the index from another.
+
+### File directly in Rekordbox
+
+Use this instead of dragging tracks between playlists and retyping names
+after an [assisted import](staging.md#assisted-import). It covers approved
+tracks that Rekordbox has already imported from this Mac's music folder.
+
+1. Use the active prep Mac. Finish pending sync or handoff, back up the
+   library, quit Rekordbox and its agent, and leave both closed.
+2. Choose **Rekordbox → Review direct filing**. Each track lists its
+   changes: playlists to join, removal from `import / new batch`, and
+   artist or title where Rekordbox differs from the approved values.
+   Clear a checkbox to skip a track. **Cancel** leaves the library unchanged.
+3. Choose **Write to Rekordbox** within ten minutes. Reopen Rekordbox,
+   export the collection and inspect it as usual. The export remains the
+   evidence for verification, sign-off and handoff.
+
+New members go to the end of a playlist in libsync's order. Missing
+folders and playlists are created at the end of their parent. A track
+stays in staging unless its approved filing has moved on. Tracks that
+Rekordbox has not imported are counted and left for a batch import.
+A name that Rekordbox uses for a folder, an intelligent playlist or with
+different capitalization blocks that track until you resolve it. So does
+a file listed twice, or changed audio.
+
+Before saving, the helper compares every table with its state before the
+edit. Only the reviewed track fields, playlist rows and the update counter
+may differ. Cues, grids, analysis, My Tag, history and every other track
+stay byte-for-byte identical, or nothing is installed. Direct filing never
+imports audio, removes a playlist or renames one.
+
+### Refresh Rekordbox rules
+
+Exchange intelligent playlist definitions with a
+[connected database](#connect-the-rekordbox-database).
 
 1. Use the active prep Mac. Finish pending sync or handoff, back up the
    library, quit Rekordbox and its agent, and leave both closed.
@@ -341,15 +390,9 @@ conditions alone. Native renames and deletions stay manual. A local link
 records the folder path, native UUID and last matching rule on this Mac.
 A missing or replaced linked playlist requires separate review.
 
-Hub imports form one undoable command. The helper stages local changes on
-a private copy and reads the rules back before installation. It keeps the
-original pair together in `rekordbox/rules-backup-*` in the helper workspace.
-A hub commit and the local file replacements are separate. If only the
-imports succeeded, review the hub and refresh again. Undo in libsync acts
-on the hub only. If `rekordbox/rules-interrupted` exists, keep Rekordbox
-closed. Preserve the current files, inspect the recovery folder named by
-that marker and restore the verified pair together before clearing it.
-Never combine a database from one copy with the index from another.
+Hub imports form one undoable command. A hub commit and the local file
+replacements are separate. If only the imports succeeded, review the hub
+and refresh again. Undo in libsync acts on the hub only.
 
 ## Undo and redo
 

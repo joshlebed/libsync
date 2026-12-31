@@ -1,4 +1,4 @@
-"""Opt-in, Mac-local Rekordbox 6 intelligent playlists. Only open private copies."""
+"""Opt-in, Mac-local Rekordbox 6 database edits. Only open private copies."""
 
 import hashlib
 import os
@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
-from libsync import smart
+from libsync import native_filing, smart
 from libsync.durable import publish
 from libsync.exchange import playlist_key
 
@@ -135,34 +135,78 @@ def _inspect(db, xml):
     return result
 
 
-def _write(db, xml, index, updates):
-    """Append at the end or change a rule in place. Keep all track and cue rows intact."""
+def _clock():
+    now = datetime.now(UTC)
+    return now, now.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3] + " +00:00"
+
+
+def _usn(db, timestamp):
+    """Every changed row takes the next local update number, as a native edit does."""
+    db.execute(
+        "UPDATE agentRegistry SET int_1=int_1+1,updated_at=? WHERE registry_id='localUpdateCount'",
+        (timestamp,),
+    )
+    (usn,) = db.execute(
+        "SELECT int_1 FROM agentRegistry WHERE registry_id='localUpdateCount'"
+    ).fetchone() or (None,)
+    if not isinstance(usn, int):
+        raise ValueError("Missing Rekordbox update counter.")
+    return usn
+
+
+def _guard(db, tables):
+    marks = ",".join("?" * len(tables))
     if db.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='trigger' AND lower(tbl_name) IN ('djmdplaylist','agentregistry')"
+        f"SELECT 1 FROM sqlite_master WHERE type='trigger' AND lower(tbl_name) IN ({marks})",
+        [t.lower() for t in tables],
     ).fetchone():
         raise ValueError("Unsupported Rekordbox database triggers. Originals preserved.")
-    now = datetime.now(UTC)
-    timestamp = now.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3] + " +00:00"
+
+
+def _insert(db, xml, parent, name, kind, raw, clock):
+    """Append a folder or playlist after its siblings and index it."""
+    now, timestamp = clock
+    uid = str(secrets.randbelow(2**28 - 1) + 1)
+    if xml.get(uid) or db.execute("SELECT 1 FROM djmdPlaylist WHERE ID=?", (uid,)).fetchone():
+        raise ValueError("Playlist ID in use. Refresh again.")
+    db.execute(
+        """INSERT INTO djmdPlaylist
+      (ID,Seq,Name,ImagePath,Attribute,ParentID,SmartList,UUID,rb_data_status,
+      rb_local_data_status,rb_local_deleted,rb_local_synced,usn,rb_local_usn,created_at,updated_at)
+      VALUES (?,(SELECT COALESCE(MAX(Seq),0)+1 FROM djmdPlaylist WHERE ParentID=?),?,?,?,?,?,?,0,0,0,0,NULL,?,?,?)""",
+        (
+            uid,
+            parent,
+            name,
+            None,
+            kind,
+            parent,
+            raw and raw(uid),
+            str(uuid4()),
+            _usn(db, timestamp),
+            timestamp,
+            timestamp,
+        ),
+    )
+    xml.add(uid, parent, kind, now, lib_type=0, check_type=0)
+    return uid
+
+
+def _write(db, xml, index, updates):
+    """Append at the end or change a rule in place. Keep all track and cue rows intact."""
+    _guard(db, ("djmdPlaylist", "agentRegistry"))
+    clock = now, timestamp = _clock()
     for row in updates:
         parts, rule = row["parts"], row["rule"]
         key = playlist_key(parts)
         old = index.get(key)
-        db.execute(
-            "UPDATE agentRegistry SET int_1=int_1+1,updated_at=? WHERE registry_id='localUpdateCount'",
-            (timestamp,),
-        )
-        (usn,) = db.execute(
-            "SELECT int_1 FROM agentRegistry WHERE registry_id='localUpdateCount'"
-        ).fetchone() or (None,)
-        if not isinstance(usn, int):
-            raise ValueError("Missing Rekordbox update counter.")
         if old:
             if old["kind"] != 4 or old.get("blocked") or old["parts"] != parts:
                 raise ValueError("Cannot replace this playlist.")
             raw = encode(rule, old["uid"], old["automatic"])
             changed = db.execute(
                 "UPDATE djmdPlaylist SET SmartList=?,rb_local_usn=?,updated_at=? WHERE ID=? AND Attribute=4",
-                (raw, usn, timestamp, old["uid"]),
+                (raw, _usn(db, timestamp), timestamp, old["uid"]),
             )
             if changed.rowcount != 1:
                 raise ValueError("Playlist changed.")
@@ -174,30 +218,7 @@ def _write(db, xml, index, updates):
                 if not folder or folder["kind"] != 1 or folder["parts"] != parts[:-1]:
                     raise ValueError("Create the matching folder in Rekordbox first.")
                 parent = folder["uid"]
-            uid = str(secrets.randbelow(2**28 - 1) + 1)
-            if (
-                xml.get(uid)
-                or db.execute("SELECT 1 FROM djmdPlaylist WHERE ID=?", (uid,)).fetchone()
-            ):
-                raise ValueError("Playlist ID in use. Refresh again.")
-            db.execute(
-                """INSERT INTO djmdPlaylist
-              (ID,Seq,Name,ImagePath,Attribute,ParentID,SmartList,UUID,rb_data_status,
-              rb_local_data_status,rb_local_deleted,rb_local_synced,usn,rb_local_usn,created_at,updated_at)
-              VALUES (?,(SELECT COALESCE(MAX(Seq),0)+1 FROM djmdPlaylist WHERE ParentID=?),?,'',4,?,?,?,0,0,0,0,0,?,?,?)""",
-                (
-                    uid,
-                    parent,
-                    parts[-1],
-                    parent,
-                    encode(rule, uid),
-                    str(uuid4()),
-                    usn,
-                    timestamp,
-                    timestamp,
-                ),
-            )
-            xml.add(uid, parent, 4, now, lib_type=0, check_type=0)
+            _insert(db, xml, parent, parts[-1], 4, lambda uid, rule=rule: encode(rule, uid), clock)
     db.commit()
     xml.save()
 
@@ -240,7 +261,7 @@ class RuleStore:
             )
         return _hashes(self.root)
 
-    def _access(self, folder, updates=()):
+    def _access(self, folder, updates=(), edits=None, library=False):
         from pyrekordbox.masterdb.aux_files import MasterPlaylistXml
         from sqlcipher3 import dbapi2 as sql
 
@@ -274,23 +295,44 @@ class RuleStore:
                 index = _inspect(db, xml)
                 if updates:
                     _write(db, xml, index, updates)
-                return index
+                if edits:
+                    _guard(db, native_filing.TABLES)
+                    native_filing.write(db, xml, index, edits, _clock(), _usn, _insert)
+                return index, native_filing.read(db) if library else None
         except (sql.Error, ET.ParseError, AttributeError, KeyError, TypeError, IndexError):
             raise ValueError(
                 "Could not verify this Rekordbox database and playlist index. Check access and compatibility."
             ) from None
 
     @contextmanager
-    def stage(self, stamp, updates=()):
+    def _copy(self, stamp):
         with tempfile.TemporaryDirectory(dir=self.workspace) as tmp:
             folder = Path(tmp)
             for name in FILES:
                 shutil.copyfile(self.root / name, folder / name)
             if _hashes(folder) != stamp or self.stamp() != stamp:
                 raise ValueError("Rekordbox changed. Refresh again.")
-            index = self._access(folder, updates)
+            yield folder
+
+    @contextmanager
+    def filing(self, stamp, edits=None):
+        """Read tracks and regular playlists. With edits, write and reread the private copy."""
+        with self._copy(stamp) as folder:
+            index, library = self._access(folder, library=True)
+            if edits:
+                expected = native_filing.expected(index, library, edits)
+                self._access(folder, edits=edits)
+                index, library = self._access(folder, library=True)
+                if native_filing.outline(index, library) != expected:
+                    raise ValueError("Rekordbox failed the filing readback. Originals preserved.")
+            yield folder, index, library
+
+    @contextmanager
+    def stage(self, stamp, updates=()):
+        with self._copy(stamp) as folder:
+            index, _ = self._access(folder, updates)
             if updates:
-                checked = self._access(folder)
+                checked, _ = self._access(folder)
                 expected = {playlist_key(item["parts"]): item["rule"] for item in updates}
                 if (
                     checked.keys() != index.keys() | expected.keys()

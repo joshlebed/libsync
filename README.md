@@ -18,7 +18,9 @@ Select tracks and press **L** or drag them onto a playlist. Use **+** to
 create regular playlists, folders and smart playlists. [Review the changes](docs/catalog.md#edit-playlists)
 before applying them. The Mac app can export a checked M3U8 for Rekordbox
 and [compare intelligent playlist results](docs/catalog.md#check-intelligent-playlist-results)
-against a fresh collection export. Direct rule exchange is experimental.
+against a fresh collection export. A Mac with a connected Rekordbox 6.8.8
+database can [file approved tracks directly](docs/catalog.md#file-directly-in-rekordbox)
+and exchange intelligent playlist rules.
 
 ## Self-hosted library
 

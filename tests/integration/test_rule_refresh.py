@@ -5,6 +5,7 @@ import secrets
 import xml.etree.ElementTree as ET
 from contextlib import contextmanager
 
+import native_schema
 import pytest
 from test_commands import playlist, reverse
 from test_desktop import installed
@@ -32,26 +33,15 @@ def database(root):
 
 
 def create(root):
-    from pyrekordbox.masterdb.models import Base
-    from sqlalchemy import create_engine
-    from sqlalchemy.schema import CreateTable
-
     root.mkdir(mode=0o700)
     key = root.parent / "access"
     key.write_bytes(secrets.token_hex(32).encode())
     key.chmod(0o600)
-    engine = create_engine("sqlite://")
     with database(root) as db:
-        for name in ("djmdPlaylist", "agentRegistry"):
-            table = Base.metadata.tables[name]
-            db.execute(str(CreateTable(table).compile(engine)))
+        native_schema.create(db)
         db.execute(
             "INSERT INTO agentRegistry VALUES ('localUpdateCount','','',5,0,'','','','','','','','')"
         )
-        db.execute("""INSERT INTO djmdPlaylist
-          (ID,Seq,Name,ParentID,ImagePath,Attribute,SmartList,UUID,rb_data_status,
-           rb_local_data_status,rb_local_deleted,rb_local_synced,usn,rb_local_usn,created_at,updated_at)
-          VALUES ('root',0,'root','root','',1,'','root',0,0,0,0,0,0,'','')""")
         db.execute("CREATE TABLE controls (cue TEXT, beatgrid TEXT)")
         db.execute("INSERT INTO controls VALUES ('cue','grid')")
     (root / "masterPlaylists6.xml").write_text(

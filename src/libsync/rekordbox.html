@@ -33,8 +33,8 @@ label input { width:16px; height:16px; flex-shrink:0; accent-color:var(--accent)
 .bad { color:#ffaf9b }
 section .line { margin-top:12px }
 #ruleReview select { font:inherit; max-width:100%; padding:6px; background:var(--base); color:inherit; border:1px solid var(--line); border-radius:6px }
-#ruleReview article { display:grid; gap:3px }
-#ruleReview .decision { position:sticky; bottom:0; background:var(--panel); padding:10px 0; border-top:1px solid var(--line) }
+#ruleReview article, #fileReview article { display:grid; gap:3px; margin-top:10px }
+#ruleReview .decision, #fileReview .decision { position:sticky; bottom:0; background:var(--panel); padding:10px 0; border-top:1px solid var(--line) }
 #device { color:var(--accent) }
 #next { border-left:3px solid var(--accent); padding:5px 12px; margin-top:12px; color:var(--ink) }
 #count { min-width:6em }
@@ -71,6 +71,11 @@ summary { cursor:pointer; color:var(--accent) }
     <div class="line" style="margin:0"><h2>Intelligent playlists</h2><button id="refreshRules" class="main" disabled>Refresh Rekordbox</button></div>
     <p id="ruleHelp"></p>
     <div id="ruleReview" aria-live="polite"></div>
+  </section>
+  <section id="direct" hidden>
+    <div class="line" style="margin:0"><h2>File directly in Rekordbox</h2><button id="reviewFiling" class="main">Review direct filing</button></div>
+    <p>For approved tracks Rekordbox has already imported. Back up the library, then quit Rekordbox and its agent. libsync adds reviewed playlist entries, clears them from staging and corrects artist and title in the closed database. Audio, analysis, cues and grids stay untouched.</p>
+    <div id="fileReview" aria-live="polite"></div>
   </section>
   <section id="chooser" hidden>
     <h2>1 · Inspect a fresh collection export</h2>
@@ -311,6 +316,45 @@ async function previewRules() {
 }
 $('refreshRules').onclick=()=>run(previewRules);
 
+async function previewFiling() {
+  const box=$('fileReview');
+  box.replaceChildren();
+  await refresh();
+  const {token,rows,waiting}=await api('filePreview');
+  if(waiting)box.append(el('small',waiting+' approved '+(waiting===1?'track is':'tracks are')+' not in Rekordbox yet. Import them with a batch below first.'));
+  if(!rows.length){
+    box.append(el('p','Rekordbox already matches the approved filing.','good'));
+    return;
+  }
+  const choices=rows.map(row=>!row.reason);
+  const controls=line(),summary=el('small');
+  controls.classList.add('decision');
+  const apply=action('Write to Rekordbox',async()=>{
+    apply.disabled=true;
+    const result=await api('fileApply',{token,choices});
+    await refresh();
+    $('fileReview').append(el('p',result.tracks+(result.tracks===1?' track':' tracks')+' filed in the closed library. Reopen Rekordbox, export the collection and inspect it below.','good'),el('small','Recovery copy · '+result.backup));
+  },true);
+  function update(){
+    const selected=choices.filter(Boolean).length;
+    summary.textContent=selected+' of '+rows.length+' selected';
+    apply.disabled=!selected;
+  }
+  for(const [index,row] of rows.entries()){
+    const article=el('article');
+    if(row.reason)article.append(el('h3',row.name),el('p',row.reason,'bad'));
+    else article.append(checkbox(row.name,true,value=>{choices[index]=value;update();}));
+    for(const f of row.fields)article.append(el('p',f.field+' · “'+f.old+'” → “'+f.new+'”'));
+    if(row.add.length)article.append(el('p','Add to '+paths(row.add)));
+    if(row.leave)article.append(el('p','Remove from import / new batch'));
+    box.append(article);
+  }
+  controls.append(summary,action('Cancel',()=>box.replaceChildren()),apply);
+  box.append(controls);
+  update();
+}
+$('reviewFiling').onclick=()=>run(previewFiling);
+
 function refreshIfChanged(revision,checkpoint){
   if(state.revision!==revision||state.synced!==(checkpoint===revision))run(()=>refresh());
 }
@@ -323,6 +367,8 @@ async function refresh(scan=null){
     ? 'Quit Rekordbox and its agent. Review changes here, then reopen Rekordbox to check the matches.'
     : 'Native rule refresh needs a local database connection on this Mac. You can still use XML for track and playlist membership checks below.';
   $('ruleReview').replaceChildren();
+  $('direct').hidden=!state.ruleAccess;
+  $('fileReview').replaceChildren();
   const same=prev.hub===state.hub&&prev.device===state.device;
   const unchanged=same&&state.revision===prev.revision&&state.generation===prev.generation&&state.baseline===prev.baseline;
   if(!unchanged)$('native').checked=false;

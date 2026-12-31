@@ -1,4 +1,4 @@
-"""Local assisted interchange and opt-in, reviewed native intelligent playlist refresh."""
+"""Local assisted interchange and opt-in, reviewed edits to a closed native database."""
 
 import hashlib
 import json
@@ -23,6 +23,7 @@ from libsync.exchange import (
 )
 from libsync.hub import DIGEST
 from libsync.import_jobs import Imports
+from libsync.native_filing import Filing
 from libsync.prep import receipt_current, same_observation
 from libsync.rule_refresh import Refresh, check_results
 
@@ -62,6 +63,7 @@ class Native:
         self.root = client.root / "rekordbox"
         self.lock = threading.Lock()
         self.rules = Refresh(client, self.root)
+        self.filing = Filing(client, self.root)
         self.baseline = None
         self.pending = None
         self.plan = None
@@ -493,19 +495,22 @@ class Native:
             action = body.get("action")
             if action == "status":
                 return self.status()
-            if action in ("rulePreview", "ruleApply"):
+            if action in ("rulePreview", "ruleApply", "filePreview", "fileApply"):
                 with self.client.locked():
                     self._secure()
                     data, state, ledger = self._current(body)
                     if ledger["active"] not in ("", data["device"]) or ledger["offered"]:
                         raise ValueError("Finish handoff or refresh on the active Mac.")
                     try:
-                        result = self.rules.review(body, state)
+                        if action.startswith("file"):
+                            result = self.filing.review(body, state, data, approved(state))
+                        else:
+                            result = self.rules.review(body, state)
                     except ImportError:
                         raise ValueError(
                             "Install the optional Rekordbox connector on this Mac."
                         ) from None
-                    if action == "ruleApply":
+                    if action in ("ruleApply", "fileApply"):
                         self.baseline = self.plan = self.pending = None
                     return result
             if action == "plan":
