@@ -5,6 +5,10 @@ laptops in sync. The hub holds the catalog, separate review drafts and audio.
 The DJ approves changes, checks a fresh native export and chooses when to hand
 off preparation to another computer.
 
+Developers can start with [setup](docs/development.md), the
+[architecture map](docs/architecture.md) and [verification](docs/verification.md).
+Check [remaining release work](docs/roadmap.md) before a rollout.
+
 ## One library window
 
 On a [configured Mac](docs/catalog.md#laptop), run `dj` or open the launcher.

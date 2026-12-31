@@ -1,15 +1,26 @@
 # Working on libsync
 
-Read README.md for the product and docs/library-lab.md for disposable tests.
-Start with `make check`. Run `make check-full` before a release. Only
-`make deploy` ships a clean branch to the private hub. It rebuilds the hub
-and optional cleanup worker, checks authentication and verifies mounts.
-Update installed laptop helpers separately as described in docs/recovery.md.
+1. Read [README](README.md) and run `git status -sb`. Preserve local work.
+   This public repository contains both the current DJ app and older CLI
+   tools. The app refreshes Spotify on the hub. The separate CLI can
+   write Spotify playlists. Never run a provider command to test the app.
+2. Follow [development setup](docs/development.md). Start with `make check`
+   in an installed checkout. No account, .env or music collection is needed.
+   Use synthetic XML, generated tones, stub providers and disposable stores.
+3. Find the owner and test in [architecture](docs/architecture.md). Read
+   [state transitions](docs/state-machines.md) before changing a writer and
+   [compatibility](docs/compatibility.md) before changing persisted data.
+   Use [contributor conventions](CONTRIBUTING.md) for commands and undo.
+4. Follow [verification](docs/verification.md). Report what ran, skips,
+   evidence, gaps and whether anything shipped. Check the [remaining
+   acceptance work](docs/roadmap.md) before claiming production readiness.
 
-Keep provider credentials, deployment addresses, music and exports outside
-this public repository. Use generated audio, disposable stores, stub providers
-and synthetic XML in tests. Preserve reviewed edits, source files and
-historical snapshots. Keep native backups and the additional confirmation
-for lossless cleanup. The hub has one gateway and one cleanup worker.
+Keep addresses, credentials, music, exports and run artifacts private.
+Preserve reviewed edits, original files, historical snapshots and native
+backups. Irreversible cleanup requires separate confirmation. Never point
+a test at a working library, USB device or service.
 
-See the [architecture](docs/architecture.md), [state transitions](docs/state-machines.md) and [remaining release checks](docs/roadmap.md).
+Run `make check-full` before a release. Only `make deploy` ships a clean
+branch to the private hub. It rebuilds the hub and optional cleanup worker,
+checks authentication and verifies mounts. Keep one gateway and one cleanup
+worker. Installed Mac helpers require [a separate release](docs/recovery.md#release-existing-mac-helpers).

@@ -1,0 +1,37 @@
+# What a passing check proves
+
+| Question | Command from this checkout | Limits |
+| --- | --- | --- |
+| Does the Python change pass locally? | `make check` | Ruff, selected strict mypy modules and pytest. Read every skip reason. |
+| Does a browser command still work? | `npm run check` plus the matching integration test from [architecture](architecture.md) | Node tests and selected typing and formatting checks alone do not run a browser. |
+| Can I reproduce a specific failure? | `.venv/bin/pytest -x -q --tb=short tests/integration/test_commands.py -k sqlite` | Replace the test and filter with the failing case. Preserve the input and seed. |
+| Can I release the build? | `make check-full` after [rehearsal setup](library-lab.md#automated-rehearsal) | Local dependencies, generated data, disposable PostgreSQL restore and browser tests including a WebKit subset. Skips fail this check. |
+
+For a single browser check after installing Chromium, explicitly opt in.
+Without this flag pytest can skip the entire interaction.
+
+```sh
+LIBSYNC_BROWSER_TEST=1 .venv/bin/pytest -q tests/integration/test_catalog.py::test_playlist_interactions
+```
+
+Use the narrowest check that reproduces the defect, verify failure before
+the fix where practical, then exercise neighboring workflows. Test a stale
+preview and cancellation when changing approval. For a durable write, also
+test interrupted recovery, a second device and a repeat with no changes.
+Use [compatibility checks](compatibility.md) before changing a reader.
+
+## Record the scope
+
+Record the tested source version, local edits, exact command, counts,
+skips and any retained private evidence. Repeat checks affected by later
+edits. Separate the following claims in a handoff.
+
+- Synthetic XML and an encrypted test database exercise adapters.
+- A real application check also observes a fresh export after reopening
+  the generated library and compares track IDs, ordered lists, cues and
+  grids. Check recovery and the unchanged controls before declaring success.
+- Working-device handoff and physical playback require [separate evidence](roadmap.md).
+
+Keep local environment details and artifacts out of the repository.
+Only use an explicitly configured disposable lab for live application
+tests. An unavailable desktop need not prevent the offline suite.

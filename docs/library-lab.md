@@ -51,6 +51,7 @@ the hub extra and supply a dedicated empty database through
 `LIBSYNC_HUB_DSN`. Never point a rehearsal at an existing server.
 
 ```sh
+. .venv/bin/activate
 scratch=$(mktemp -d)
 export LIBSYNC_HUB_TOKEN=$(python -c 'import secrets; print(secrets.token_hex(32))')
 unset LIBSYNC_HUB_DSN
@@ -100,13 +101,12 @@ to inspect it. Use a fresh store for another rehearsal.
 ## Automated rehearsal
 
 Install Node.js 22 or later. Run `npm ci --ignore-scripts`,
-`uv sync --locked --all-extras --group rehearsal` and
-`.venv/bin/playwright install chromium webkit`. Install PostgreSQL 17 tools,
+`uv sync --locked --python 3.13 --extra hub --extra soulseek --group rehearsal` and
+`.venv/bin/playwright install chromium webkit`. On Linux provision the system libraries for Playwright as in CI. Install PostgreSQL 17 tools,
 OpenSSL and FFmpeg with libmp3lame. Set `LIBSYNC_PG_BIN` if pg_config
-is missing or points at another installation. With system Chrome,
-set `LIBSYNC_BROWSER_CHANNEL=chrome`. When using downloaded Chromium,
-set PLAYWRIGHT_BROWSERS_PATH to the same absolute directory at install
-and test time. Some tests use a temporary home directory.
+is missing or points at another installation. Install both bundled browsers even if system Chrome
+is available. Export PLAYWRIGHT_BROWSERS_PATH to the same absolute
+directory at install and test time. Some tests use a temporary home.
 
 Run `make check-full` for the release gate. It checks tool versions,
 runs the full suite including disposable Unix-socket clusters and the
@@ -114,15 +114,15 @@ two-client rebuild, and repeats staging flows under WebKit with a temporary
 loopback TLS certificate. Missing suites and skipped tests fail the gate.
 `make check` remains a quick local check with optional integrations.
 
-## Limits before a live rollout
+## Scope of the demo
 
-- No live migration, native DJ database writes, music analysis, playlist
-  synchronization or streaming in this lab. Tags live in the catalog only.
-- Full recovery blobs duplicate current music bytes on each laptop. Old
-  versions remain indefinitely in this build. There is no automated purge.
-  Full catalog snapshots are stored per revision and transferred at sync.
-  A recovery set covers the last successful sync and excludes later work.
-- The browser and CLI operate on a single computer. The hub requires a
-  bearer token. Keep both listeners private. The reviewer trusts local
-  users of that machine. Production remote transport and authentication
-  still require setup. Only use generated data until deployment testing.
+`make lab` runs two temporary sync clients on loopback. It demonstrates
+review, generated audio playback, conflicts and recovery. It does not
+attach a collection, operate Rekordbox or test live services. The browser
+and CLI trust local users of that machine. See [verification](verification.md)
+for the separate automated suites.
+
+Full recovery blobs duplicate current music bytes on each laptop. Old
+versions remain indefinitely in this build. Full catalog snapshots are
+stored per revision and transferred at sync. A recovery set covers the
+last successful sync and excludes later work.
