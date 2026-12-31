@@ -41,7 +41,8 @@ any interaction. `make status` reports the portable result separately.
 To add a trusted, disposable lab, register its reviewed executable with
 `git config --local libsync.lab "$ABSOLUTE_ADAPTER_PATH"` in this checkout.
 The adapter receives one target name from the checkout root. It provides
-setup, doctor, verify-changed, verify-compat, verify-full and verify-native.
+setup, doctor, verify-changed, verify-compat, verify-full, verify-native,
+sandbox, diagnose and reproduce.
 Register only a driver that checks its target and refuses working libraries.
 Linked worktrees share this Git setting. Use `make setup PORTABLE=1` and
 pass `PORTABLE=1` on subsequent commands to bypass the adapter there.
@@ -76,3 +77,17 @@ Rekordbox library are unnecessary.
 - A failure depends on a particular user action? Record a minimal fixture,
   the starting revision, steps and the expected change. Redact filenames,
   credentials, private URLs and screenshots before sharing a report.
+
+## Try both sides of a sync
+
+Use `make sandbox PORTABLE=1` after setup for a temporary two-client demo.
+Open both printed loopback URLs, compare the conflicting label on Drift,
+review the other changes and cancel. Reopen the preview to verify nothing
+was applied. Then make a choice, apply and check the second window.
+Ctrl+C stops the demo and discards its generated files.
+
+With a registered lab, `make sandbox` may keep generated state between
+sessions. Use `make sandbox FRESH=1` to isolate a manual experiment.
+Use generated media only. A sandbox never needs your real collection or
+service credentials. See [diagnostics and replay](verification.md#diagnose-and-repeat-a-failure)
+for repeatable automated checks.

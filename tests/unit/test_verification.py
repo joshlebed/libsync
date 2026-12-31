@@ -223,3 +223,42 @@ def test_status_never_promotes_a_focused_or_stale_pass(repo, capsys):
     check("unknown")
     latest.write_text("{")
     check("unknown")
+
+
+def test_replay_preserves_groups_on_changed_code_and_ignores_saved_commands(repo, capsys):
+    root, _ = repo
+
+    def failure(folder, record):
+        record.update(selection=["sync"], command="ignored", step="selected")
+        (folder / "selected.xml").write_text(
+            '<suite><testcase name="bad"><failure/></testcase></suite>'
+        )
+
+    with pytest.raises(ValueError):
+        verify.execute(root, "changed", failure)
+    folder = next(verify.runs(root).iterdir())
+    (root / "uv.lock").write_text("new")
+    verify.diagnose(root, folder.name)
+    out = capsys.readouterr().out
+    assert "bad" in out and "Same starting source False" in out
+
+    def again(folder, record):
+        assert "command" not in record and record["selection"] == ["sync"]
+        (folder / "selected.xml").write_text("<suite><testcase/></suite>")
+
+    result = verify.replay(root, folder.name, again)
+    assert result["replayOf"] == folder.name and result["state"] == "passed"
+    for target, groups in (
+        ("native", ["full"]),
+        ("full", ["quick"]),
+        ("changed", ["--collect-only"]),
+    ):
+        verify.save(folder, dict(target=target, selection=groups, state="failed"))
+        with pytest.raises(ValueError, match="replayable"):
+            verify.replay(root, folder.name, again)
+    with pytest.raises(ValueError):
+        verify.previous(root, "../" + folder.name)
+    link = verify.runs(root) / "1234567890123456789-0badcafe"
+    link.symlink_to(folder)
+    with pytest.raises(ValueError, match="redirected"):
+        verify.previous(root, link.name)

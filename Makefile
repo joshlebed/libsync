@@ -22,7 +22,10 @@ analyze: ## Analyze Rekordbox library (key distribution, unplaylisted tracks)
 check-full: ## All suites on the disposable PostgreSQL cluster and both browser engines
 	.venv/bin/python scripts/verify.py full
 
-.PHONY: setup doctor status verify-full verify-native verify-compat verify-changed
+.PHONY: setup doctor status verify-full verify-native verify-compat verify-changed sandbox diagnose reproduce
+sandbox: ## Two generated devices on loopback. FRESH=1 for a temporary lab
+diagnose: ## Explain a recorded run with RUN=<id>
+reproduce: ## Repeat recorded offline checks against current files with RUN=<id>
 setup: ## Install locked packages and browsers
 doctor: ## Diagnose local tools without installing
 status: ## Show source and portable verification status
@@ -30,7 +33,7 @@ verify-full: ## Run the full offline suite with available lab checks
 verify-native: ## Drive the registered disposable Rekordbox lab
 verify-compat: ## Rehearse upgrades, mixed readers, recovery and helper installation
 verify-changed: ## Check committed and local work, optionally set BASE
-setup doctor status verify-full verify-native verify-compat verify-changed:
+setup doctor status verify-full verify-native verify-compat verify-changed sandbox diagnose reproduce:
 	@python3 -B scripts/dev.py "$@"
 
 .PHONY: check-style

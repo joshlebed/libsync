@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -11,7 +12,17 @@ from verification import postgres_bin, source
 from verify import ROOT, complete, runs
 
 PYTHON = ".venv/bin/python"
-LAB_TARGETS = {"doctor", "setup", "verify-native", "verify-full", "verify-compat", "verify-changed"}
+LAB_TARGETS = {
+    "doctor",
+    "setup",
+    "verify-native",
+    "verify-full",
+    "verify-compat",
+    "verify-changed",
+    "sandbox",
+    "diagnose",
+    "reproduce",
+}
 
 
 def lab(root):
@@ -175,9 +186,22 @@ def main(target):
     if target not in LAB_TARGETS:
         raise ValueError("Unknown development command")
     adapter = lab(ROOT)
+    if target in ("diagnose", "reproduce"):
+        key = os.getenv("RUN", "")
+        if re.fullmatch(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{10}", key):
+            if not adapter:
+                raise ValueError("Run belongs to a registered lab.")
+        elif not re.fullmatch(r"[0-9]{19}-[0-9a-f]{8}", key):
+            raise ValueError("Supply RUN=<printed run ID>, never a path.")
+        elif target == "diagnose":
+            return subprocess.call([PYTHON, "scripts/verify.py", target])
     if adapter:
         print("Using the configured local lab", flush=True)
+        if target == "sandbox":
+            os.execv(adapter, [str(adapter), target])
         return subprocess.call([adapter, target], cwd=ROOT)
+    if target == "sandbox":
+        os.execv(PYTHON, [PYTHON, "-m", "libsync.lab"])
     if target == "verify-native":
         raise ValueError("No disposable native lab configured. See docs/development.md.")
     if target == "setup":

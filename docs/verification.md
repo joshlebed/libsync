@@ -64,3 +64,30 @@ and checks that same commit on the hub before rebuilding. Run
 also run in the full rehearsal. A passing rehearsal cannot confirm installed
 helper versions, live storage, a current checkpoint or hardware acceptance.
 Follow the [release procedure](recovery.md) separately.
+
+## Diagnose and repeat a failure
+
+Copy the printed run ID. From the same checkout, run the following with
+that ID in place of the example variable.
+
+```sh
+make diagnose RUN="$ID"
+make reproduce RUN="$ID"
+```
+
+Diagnosis shows the last step, whether the starting source still matches,
+suite counts and up to ten skipped or failing cases from the portable run.
+Open `run.log` beside `summary.json` for full portable output, including
+style and JavaScript failures. If selection fails, for example because
+`BASE` does not resolve, the summary is the only evidence. Fix the base
+and rerun the original command. A lab run has its own logs, timeline and diffs.
+Keep these private. A report left in the running state is incomplete.
+
+Replay selects the same groups or lab scenario and seed on **current code**.
+It creates fresh data and a separate report linked by `replayOf`. This lets
+you repeat the failing checks after a fix even when a new diff would select
+different tests. It never restores files from a receipt, executes recorded
+shell text, drives a desktop or resets a saved sandbox. Fix the original
+environment separately. For a changed selection run `make verify-changed`
+again. For a deliberate lab failure, remove the fault from the original
+scenario command to verify the normal path.
